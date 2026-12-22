@@ -13,7 +13,8 @@ import { LOCAL_SENSOR_SOURCE } from "../features/sensor_card_mode_controller";
 import { createColorSwatches } from "../components/color_swatches";
 import { createSensorColorRulesEditor, createSensorColorTest } from "../components/sensor_color_rules_editor";
 import { defaultCardBackgroundColor } from "../state/preview_theme";
-import { applySpans, CARD_SIZE_SINGLE, clearSpans } from "../model/grid";
+import { applySpans, CARD_SIZE_MINI, CARD_SIZE_SINGLE, clearSpans, gridSubdivision } from "../model/grid";
+import { newCardSize, placeSlotAt } from "../features/preview_grid";
 import { createTypePickerOption, escHtml, iconSlug, mdiIcon, textSpan } from "./ui_primitives";
 import type { CardPickerOption } from "../features/preview";
 import type { CardEditorDraftController } from "../features/card_editor_draft_controller";
@@ -490,6 +491,14 @@ export function createButtonSettingsFeature(
                 return Promise.resolve(false);
             }
             var savedButton: any = saved.button;
+            if (saved.isNew && gridSubdivision() > 1) {
+                const newPos = c.grid.indexOf(slot);
+                c.grid[newPos] = 0;
+                const newSize = newCardSize(c.grid, newPos, c.maxSlots, layout.gridCols);
+                if (newSize === CARD_SIZE_MINI) c.sizes[slot] = newSize;
+                else delete c.sizes[slot];
+                placeSlotAt(c.grid, slot, newPos, newSize, layout.gridCols);
+            }
             var sizeChanged: any = applyCardSizeConstraint(savedButton);
             var orderChanged: any = !saved.saveSubpage && (saved.saveGrid || sizeChanged);
             var persistence: any;

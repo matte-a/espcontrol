@@ -33,7 +33,7 @@ bool PageStoreRuntime::prepared_within_limits() const {
       const auto order = staged_.string(page->order);
       const size_t cells = order.empty() ? 0 :
           1 + static_cast<size_t>(std::count(order.begin(), order.end(), ','));
-      if (cells > limits_.slot_count) return false;
+      if (cells > limits_.grid_cells()) return false;
     }
     for (const auto id : page->runtime_cards()) {
       const auto *card = staged_.card(id);

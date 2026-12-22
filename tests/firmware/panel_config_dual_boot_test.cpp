@@ -37,11 +37,13 @@ Bytes native(const DeviceUiLimits &limits,bool maximum) {
   text(1,"subpage");text(2,"sensor");text(3,"Room");text(4,"1");text(5,"button_order");text(6,"B,1");
   text(7,"future_native_setting");text(8,std::string("opaque\0",7)+"温度🌡️");text(9,"button_on_color");
   row={};row.kind=Kind::PAGE;row.first=row.second=65535;row.third=4;append(row);
+  // The storage slot is 32 KB, so 32 full folders cannot all be stored at once.
+  const size_t children=maximum?std::min<size_t>(limits.cards_per_subpage,380/limits.slot_count):1;
   for(size_t p=1;p<=(maximum?limits.slot_count:size_t{1});++p) {
     row={};row.kind=Kind::CARD;row.id=p;row.second=p;row.field_mask=(1<<1)|(1<<6);row.fields[1]=3;row.fields[6]=1;append(row);
     row={};row.kind=Kind::PAGE;row.id=10000+p;row.second=p;row.third=6;append(row);
     row={};row.kind=Kind::NAVIGATION;row.id=p;row.first=10000+p;append(row);
-    for(size_t c=1;c<=(maximum?limits.cards_per_subpage:size_t{1});++c) {
+    for(size_t c=1;c<=children;++c) {
       const uint16_t id=p*20+c;const auto suffix=std::to_string(p)+"_"+std::to_string(c);
       text(2000+id,"sensor.room_"+suffix);text(3000+id,"Zone "+suffix+" 🌡️");
       row={};row.kind=Kind::ENTITY;row.id=1000+id;row.first=2000+id;append(row);
@@ -55,12 +57,14 @@ Bytes native(const DeviceUiLimits &limits,bool maximum) {
   row={};row.kind=Kind::SETTING;row.id=5;row.first=4;append(row);
   row={};row.kind=Kind::SETTING;row.id=7;row.first=8;append(row);
   row={};row.kind=Kind::SETTING;row.id=9;append(row);
+  if(limits.slot_count<32||!maximum) {
   text(60000,"Dormant");text(60001,"unknown_future");text(60002,"sensor.hidden");
   row={};row.kind=Kind::CARD;row.id=32;row.second=32;row.field_mask=(1<<1)|(1<<6);row.fields[1]=60000;row.fields[6]=60001;append(row);
   row={};row.kind=Kind::PAGE;row.id=60000;row.second=32;row.third=6;append(row);
   row={};row.kind=Kind::ENTITY;row.id=60000;row.first=60002;append(row);
   row={};row.kind=Kind::CARD;row.id=60000;row.first=60000;row.second=1;row.field_mask=(1<<0)|(1<<1)|(1<<6);
   row.fields[0]=60000;row.fields[1]=60000;row.fields[6]=2;append(row);
+  }
   std::vector<uint64_t> index((writer.workspace_bytes()+7)/8);size_t size=0;
   assert(writer.finish(index.data(),index.size()*8,&size)==PanelConfigStatus::OK);bytes.resize(size);return bytes;
 }
@@ -132,8 +136,8 @@ void profiles() {
     assert(loaded.ok()&&loaded.document_version==2&&loaded.generation==1);
     assert(fixture.backend.writes==writes&&fixture.runtime.active().source_version()==2&&fixture.runtime.active().generation()==1);
     assert(fixture.runtime.active().page(0)->runtime_card_count==limits.slot_count);
-    assert(!fixture.runtime.active().runtime_card(31));
-    assert(fixture.runtime.active().field(*fixture.runtime.active().card(31),CardField::LABEL)=="Dormant");
+    assert(!fixture.runtime.active().runtime_card(31)==(limits.slot_count<32));
+    assert(fixture.runtime.active().field(*fixture.runtime.active().card(31),CardField::LABEL)==(limits.slot_count<32||!maximum?"Dormant":"Room"));
     assert(fixture.buttons[0].published>0&&fixture.buttons[0].persistent==0);
     PanelConfigRuntimeAdapter standalone(fixture.bindings,allocate,release);
     assert(standalone.apply(2,source.data(),source.size()));

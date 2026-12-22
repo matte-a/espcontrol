@@ -11701,10 +11701,182 @@ async function assertEditableClockBar(browser, testCase) {
   } finally { await context.close(); }
 }
 
+async function assertMiniCardsEditor(browser) {
+  const slug = "guition-esp32-p4-jc1060p470-v3";
+  const nativeState = nativeConfigState(slug);
+  nativeState.document.buttons = {
+    1: "light.ceiling;Ceiling;Ceiling Light;Auto",
+    2: "light.desk;Desk;Desk Lamp;Auto",
+    3: ";Rooms;Home;Auto;;;subpage",
+    4: "light.floor;Floor;Floor Lamp;Auto",
+    5: "sensor.power;Power;Auto;Auto;sensor.power;W;sensor",
+  };
+  nativeState.document.settings.button_order = "1m/2m/3m,4,5";
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await installRoutes(context, slug, { nativeState });
+  const page = await context.newPage();
+  await installFakeEventSource(page);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const modal = page.locator(".sp-settings-modal");
+  const cell = slot => page.locator(`.sp-main [data-slot="${slot}"]`);
+  const box = slot => cell(slot).boundingBox();
+  const saved = (order, label) => waitForNativeState(nativeState,
+    () => nativeState.document.settings.button_order === order, `${label} (${order})`)
+    .catch(error => { throw new Error(`${error.message}; saved ${nativeState.document.settings.button_order}`); });
+  const shot = async name => {
+    if (process.env.ESPCONTROL_MINI_SCREENSHOTS)
+      await page.screenshot({ path: path.join(process.env.ESPCONTROL_MINI_SCREENSHOTS, `${name}.png`) });
+  };
+  async function drag(slot, col, row) {
+    // The preview redraws shortly after a save; a drag must start on a settled card.
+    await page.waitForTimeout(700);
+    const from = await box(slot);
+    const main = await page.locator(".sp-main").boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    // Chromium starts a drag only when the first movements are short.
+    await page.mouse.move(from.x + from.width / 2 + 4, from.y + from.height / 2 + 4);
+    await page.mouse.move(from.x + from.width / 2 + 10, from.y + from.height / 2 + 10);
+    // Half cells from where the card starts now; the pointer keeps its place on the card.
+    const [stepX, stepY] = [main.width / 10, main.height / 6];
+    const toX = from.x + from.width / 2 + (col - Math.round((from.x - main.x) / stepX)) * stepX;
+    const toY = from.y + from.height / 2 + (row - Math.round((from.y - main.y) / stepY)) * stepY;
+    await page.mouse.move(toX - 8, toY - 8, { steps: 4 });
+    await page.mouse.move(toX, toY, { steps: 3 });
+    await page.locator(".sp-drop-ghost").waitFor();
+    await shot(`mini-drag-${slot}`);
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector(".sp-drag-active"));
+  }
+  async function resize(slot, width, height) {
+    await page.waitForTimeout(700);
+    const handle = await cell(slot).locator(".sp-resize-handle").boundingBox();
+    const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + width, y + height, { steps: 4 });
+    await shot(`mini-resize-${slot}`);
+    await page.mouse.up();
+  }
+  try {
+    await page.goto(`http://espcontrol.test/${slug}?events=1`);
+    await page.waitForSelector("#sp-app");
+    await seedNativeDocument(page, nativeState);
+    await page.mouse.move(0, 0);
+    await shot("mini-home");
+    await page.waitForTimeout(300);
+    const [mini, right, below, whole] = [await box(1), await box(2), await box(3), await box(4)];
+    assert(right.x >= mini.x + mini.width && below.y >= mini.y + mini.height, "Mini cards sit two by two");
+    assert(Math.abs(right.x + right.width - mini.x - whole.width) < 1.5 &&
+      Math.abs(below.y + below.height - mini.y - whole.height) < 1.5, "four Mini cards fill one whole cell");
+    assert.strictEqual(await cell(1).locator(".sp-btn-label").count(), 0, "a Mini card has no label");
+    assert.strictEqual(await cell(1).locator(".mdi-ceiling-light").count(), 1, "a Mini card shows its icon");
+    assert.strictEqual(await page.locator(".sp-empty-cell").count(), 13, "free cells stay whole and one half cell is free");
+
+    // The folder chevron follows the panel setting.
+    const chevrons = async on => {
+      await page.evaluate(value => window.__seedEspState([
+        { id: "switch-screen__subpage_chevron", state: value ? "ON" : "OFF", value },
+      ]), on);
+      await page.waitForTimeout(300);
+      return page.locator(".sp-btn-mini .sp-subpage-badge").count();
+    };
+    assert.strictEqual(await chevrons(false), 0, "chevrons are off by default");
+    assert.strictEqual(await chevrons(true), 1, "only the folder shows a chevron");
+    await page.mouse.move(0, 0);
+    await shot("mini-chevron");
+    await cell(3).locator(".sp-subpage-badge").click();
+    await page.locator(".sp-main .sp-back-btn").waitFor();
+    // Back shrinks and grows like any other card.
+    const savedBack = (test, label) => waitForNativeState(nativeState,
+      () => test(String(nativeState.document.subpages?.[3] || "").replace(/^~/, "").split("|")[0]), label);
+    await resize(-2, -100, -90);
+    await savedBack(order => /^Bm(=|,|$)/.test(order), "Back becomes Mini");
+    await page.waitForTimeout(300);
+    assert.strictEqual(await page.locator(".sp-main .sp-back-btn.sp-btn-mini .mdi-chevron-left").count(), 1, "a Mini Back shows its arrow");
+    assert(!await page.locator(".sp-main .sp-back-btn .sp-btn-label").isVisible(), "a Mini Back has no label");
+    await page.mouse.move(0, 0);
+    await shot("mini-back");
+    await drag(-2, 1, 0);
+    await savedBack(order => /^\/Bm(=|,|$)/.test(order), "a Mini Back moves within its cell");
+    // The first click after a drag only ends the drag.
+    await page.locator(".sp-main .sp-back-hit").click();
+    await page.waitForTimeout(300);
+    if (await page.locator(".sp-main .sp-back-hit").count()) await page.locator(".sp-main .sp-back-hit").click();
+    await cell(3).waitFor();
+
+    // Every Mini card is an ordinary card with its own entity.
+    await cell(2).click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.waitForSelector(".sp-settings-overlay.sp-visible");
+    await shot("mini-settings");
+    await modal.locator("#sp-inp-entity").fill("light.shelf");
+    await modal.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForSelector(".sp-settings-overlay.sp-visible", { state: "hidden" });
+    await waitForNativeState(nativeState, () => nativeState.document.buttons[2].includes("light.shelf"), "Mini card entity");
+    assert.strictEqual(nativeState.document.settings.button_order, "1m/2m/3m,4,5", "editing keeps the layout");
+
+    await drag(1, 1, 1);
+    await saved("/2m/3m/1m,4,5", "a Mini card moves within its cell");
+    await drag(4, 0, 0);
+    await saved("4,/2m/3m/1m,5", "a whole card swaps with a cell of Mini cards");
+    await drag(2, 9, 5);
+    await saved("4,//3m/1m,5,,,,,,,,,,,,///2m", "a Mini card reaches the last corner");
+
+    // Cards of any size start and end at half cells.
+    await drag(5, 5, 0);
+    await saved("4,//3m/1m,/5,,,,,,,,,,,,///2m", "a whole card starts at a half cell");
+    await resize(5, 0, -95);
+    await saved("4,//3m/1m,/5r1c2,,,,,,,,,,,,///2m", "a card becomes a strip");
+    await page.waitForTimeout(300);
+    assert(await cell(5).locator(".sp-btn-label").isVisible(), "a strip shows its name beside the icon");
+    await resize(5, 104, 0);
+    await saved("4,//3m/1m,/5r1c3,,,,,,,,,,,,///2m", "a strip grows by half a cell");
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await shot("free-strip");
+    await resize(5, -208, 0);
+    await saved("4,//3m/1m,/5m,,,,,,,,,,,,///2m", "a card becomes Mini");
+    await drag(2, 7, 3);
+    await saved("4,//3m/1m,/5m,,,,,,///2m", "a Mini card moves back inside the page");
+    await resize(2, 208, 190);
+    await saved("4,//3m/1m,/5m,,,,,,///2r3c3", "a Mini card grows to a free size");
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await shot("free-size");
+
+    // A new card beside Mini cards takes just the free half cell.
+    await page.locator(".sp-empty-mini").first().click();
+    await page.waitForSelector(".sp-settings-overlay.sp-visible");
+    await modal.locator(".sp-card-type-option, .sp-type-option, [data-type]").first().click().catch(() => {});
+    await shot("mini-new");
+    if (await modal.locator("#sp-inp-entity").count()) await modal.locator("#sp-inp-entity").fill("light.new");
+    await modal.getByRole("button", { name: "Save", exact: true }).click();
+    await saved("4,6m//3m/1m,/5m,,,,,,///2r3c3", "a new card fits the free half cell");
+
+    // The order survives a reload.
+    await page.reload();
+    await page.waitForSelector("#sp-app");
+    await seedNativeDocument(page, nativeState);
+    assert.strictEqual(await page.locator(".sp-main .sp-btn-mini").count(), 4, "Mini cards are restored");
+    await page.mouse.move(0, 0);
+    await shot("mini-after");
+    assert.deepStrictEqual(errors, [], "no page errors");
+  } finally {
+    await context.close();
+  }
+}
+
 (async function main() {
   const browser = await (process.env.ESPCONTROL_BROWSER_ENGINE === "webkit" ? webkit : chromium).launch();
   const acceptanceOnly = process.env.ESPCONTROL_BROWSER_ACCEPTANCE_ONLY === "1";
   try {
+    if (process.env.ESPCONTROL_MINI_ONLY === "1") {
+      await assertMiniCardsEditor(browser);
+      console.log("Mini card editor checks passed.");
+      return;
+    }
     if (process.env.ESPCONTROL_ENTITY_PICKER_ONLY === "1") {
       const testCase = ACTIVE_CASES.find(testCase => testCase.exerciseInteractions) || ACTIVE_CASES[0];
       await assertEntityPickerSavesIds(browser, testCase);
@@ -11929,6 +12101,7 @@ async function assertEditableClockBar(browser, testCase) {
       await assertEntityPickerSavesIds(browser, editorCase);
       await assertClimateModalTabOrder(browser, editorCase);
     }
+    if (ACTIVE_CASES.some(testCase => testCase.slug === "guition-esp32-p4-jc1060p470-v3")) await assertMiniCardsEditor(browser);
     await assertAiLayoutAccessSettings(browser, ACTIVE_CASES[0]);
     await assertClockBarSelectionDiscovery(browser);
     await assertClockBarBackupDiscovery(browser);

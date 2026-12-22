@@ -113,6 +113,7 @@ void nested_depth_two() {
     std::fill(source.begin(),source.end(),0);std::fill(scratch.begin(),scratch.end(),UINT64_MAX);
     assert(store.field(*store.card(leaf),CardField::LABEL)=="Nested Leaf");
     assert(std::memcmp(store.source_document(),original.data(),original.size())==0);
+    if(limits.slot_count==32)continue; // This page can show every stored card.
     // A retained root outside the active profile keeps its complete subtree,
     // while acquiring no active navigation targets or state dependencies.
     records[3].second=32;const auto inactive=wire(records);PageStore dormant;
@@ -364,6 +365,7 @@ void hostile_and_bounds() {
 
 void dormant_and_owned_source() {
   for (const auto &limits : DEVICE_UI_PROFILES) {
+    if (limits.slot_count == 32) continue;  // Every saved card can be shown.
     Bytes source(8192); PanelConfigWriter writer(source.data(), source.size());
     assert(writer.begin() == PanelConfigStatus::OK);
     assert(writer.append_device_profile(reinterpret_cast<const uint8_t *>(limits.device_profile),

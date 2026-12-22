@@ -4,7 +4,8 @@ import { CLOCK_BAR_MAX_ITEMS, createClockBarElement, parseClockBarLayout } from 
 import type { ClockBarFeature } from "./clock_bar_state";
 import { state } from "../state/app_instance";
 import * as EspControlModel from "../model";
-import { sizeFromToken } from "../model/grid";
+import { gridSubdivision, orderCellTokens, orderPositionTokens, sizeFromToken, subpageCardLimit } from "../model/grid";
+import { PANEL_CONFIG_MAX_SLOT_COUNT } from "../model/panel_config";
 import { createClipboardEntry } from "../features/clipboard";
 import type { ConfigPersistenceFeature } from "./config_post_api";
 import type { PreviewRenderFeature } from "./preview_render";
@@ -196,7 +197,20 @@ export function createPreviewClipboardFeature(
         var requestedSizes: any = {};
         var seen: any = {};
         var hasBack: any = false;
-        (parsed.order || []).forEach(function (item: any) {
+        var sourceOrder: any = (parsed.order || []).slice();
+        var positions: any = dependencies.layout.previewSlots;
+        if (gridSubdivision() > 1) {
+            if (!EspControlModel.orderPlacesBack(sourceOrder))
+                sourceOrder.unshift("B");
+            // A page with more cells than this one is packed instead of cut short.
+            sourceOrder = sourceOrder.length <= positions / 4
+                ? orderPositionTokens(sourceOrder, positions, dependencies.layout.gridCols)
+                : sourceOrder.flatMap(orderCellTokens);
+        } else if (sourceOrder.some((item: any) => orderCellTokens(item).length > 1)) {
+            sourceOrder = orderPositionTokens(sourceOrder, Math.max(sourceOrder.length, positions), dependencies.layout.gridCols);
+            while (sourceOrder.length && !sourceOrder[sourceOrder.length - 1]) sourceOrder.pop();
+        }
+        sourceOrder.forEach(function (item: any) {
             var token: any = parseBackOrderToken(item).token;
             if (!token) {
                 layoutSlots.push(0);
@@ -211,7 +225,7 @@ export function createPreviewClipboardFeature(
                     layoutSlots.push(0);
                 }
                 hasBack = true;
-                requestedSizes[-2] = sizeFromToken(token.charAt(1));
+                requestedSizes[-2] = sizeFromToken(token);
                 return;
             }
             var slot: any = parseInt(token, 10);
@@ -222,14 +236,14 @@ export function createPreviewClipboardFeature(
             seen[slot] = true;
             orderedSlots.push(slot);
             layoutSlots.push(slot);
-            requestedSizes[slot] = sizeFromToken(token.charAt(token.length - 1));
+            requestedSizes[slot] = sizeFromToken(token);
         });
         if (!hasBack) {
             orderedSlots.unshift(-2);
             layoutSlots.unshift(-2);
             requestedSizes[-2] = 1;
         }
-        if (orderedSlots.length > dependencies.layout.previewSlots) {
+        if (orderedSlots.length > Math.min(dependencies.layout.previewSlots, subpageCardLimit() + 1)) {
             throw cardTransferError("A copied subpage has more cards than this controller can display.");
         }
         var targetSizes: any = {};
@@ -368,7 +382,7 @@ export function createPreviewClipboardFeature(
             if (slot > 0)
                 used[slot] = true;
         });
-        for (var slot: any = 1; slot <= maxSlots; slot++) {
+        for (var slot: any = 1; slot <= Math.min(maxSlots, PANEL_CONFIG_MAX_SLOT_COUNT); slot++) {
             if (!used[slot])
                 return slot;
         }
@@ -460,7 +474,7 @@ export function createPreviewClipboardFeature(
                 return { error: "The " + cardTransferTypeLabel(entry.type || "") +
                         " card type cannot be placed inside a subpage." };
             }
-            var newSlot: any = firstUnusedClipboardSlot(subpage.grid, dependencies.layout.previewSlots);
+            var newSlot: any = firstUnusedClipboardSlot(subpage.grid, Math.min(dependencies.layout.previewSlots, subpageCardLimit()));
             if (newSlot < 0)
                 return { error: "There is not enough room to paste every card." };
             var requestedSize: any = entry.size || 1;

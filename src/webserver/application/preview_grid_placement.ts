@@ -9,6 +9,7 @@ import {
     placeSlotAt as placeSlotAtInGrid,
     resolveSpanPosition,
 } from "../features/preview_grid";
+import { gridSubdivision } from "../model/grid";
 import type { ApplicationLayoutState } from "./application_context";
 import type { ConfigCodecFeature } from "./config_codec";
 import type { GridFeature } from "./grid";
@@ -42,9 +43,10 @@ export function createPreviewGridPlacementFeature(
         return resolveSpanPosition(c.grid, c.sizes, pos, c.maxSlots, dependencies.layout.gridCols);
     }
     function getCellFromEvent(this: any, e?: any, container?: any) {
-        if (dependencies.layout.config.dragMode === "swap") {
+        if (dependencies.layout.config.dragMode === "swap" || gridSubdivision() > 1) {
             var rect: any = container.getBoundingClientRect();
-            return resolveSpanPos(swapGridCell({ x: e.clientX, y: e.clientY }, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, dependencies.layout.gridCols, dependencies.layout.gridRows));
+            var cell: any = swapGridCell({ x: e.clientX, y: e.clientY }, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, dependencies.layout.gridCols, dependencies.layout.gridRows);
+            return gridSubdivision() > 1 ? cell : resolveSpanPos(cell);
         }
         var children: any = container.children;
         var cells: any = [];

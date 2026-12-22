@@ -1,4 +1,5 @@
 import { state } from "../state/app_instance";
+import { gridSubdivision } from "../model/grid";
 import { FALLBACK_TIMEZONE_OPTION, NTP_SERVER_DEFAULTS } from "../state/app_state";
 import { applyClockBarStateValue } from "../state/event_state";
 import {
@@ -221,6 +222,8 @@ export function createAppStateEventHandlersFeature(
             "switch-screen__subpage_chevron": function (this: any, val?: any, d?: any) {
                 state.subpageChevronsOn = d.value === true || val === "ON";
                 syncClockBarUi();
+                // Mini folders show the chevron only when it is enabled.
+                if (gridSubdivision() > 1) renderPreview();
             },
             "text-indoor_temp_entity": function (this: any, val?: any) {
                 state.indoorEntity = val;

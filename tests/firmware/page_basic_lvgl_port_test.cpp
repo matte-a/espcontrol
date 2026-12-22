@@ -7942,6 +7942,153 @@ void on_pattern_profile(const DeviceUiLimits& limits) {
   std::printf("%s: on-state patterns, corrected colours, plain/Back reuse, 1000 bounded navigation cycles\n", limits.device_profile);
 }
 
+// Mini cards share whole cells, show their icon alone and keep their taps.
+template <size_t Slots>
+void mini_card_profile(const DeviceUiLimits& limits) {
+  std::array<uint8_t, 4096> document{};
+  alignas(std::max_align_t) static std::array<uint8_t, 65536> storage;
+  size_t size = 0;
+  PanelConfigWriter writer(document.data(), document.size());
+  const auto bytes = [](std::string_view text) { return reinterpret_cast<const uint8_t*>(text.data()); };
+  const std::string_view profile = limits.device_profile;
+  assert(writer.begin() == PanelConfigStatus::OK);
+  assert(writer.append_device_profile(bytes(profile), profile.size()) == PanelConfigStatus::OK);
+  const std::pair<int, std::string_view> cards[] = {
+      {1, "light.mini;Mini;Auto;Auto;;;;;"}, {2, "sensor.mini;Mini;Auto;Auto;sensor.mini;C;sensor;1;"},
+      {3, ";Rooms;Auto;Auto;;;subpage;;"},   {4, "light.wide;Wide;Auto;Auto;;;;;"},
+      {5, "light.strip;A long lamp name that cannot fit;Auto;Auto;;;;;"},
+      {6, "light.free;Free;Auto;Auto;;;;;"}, {31, "light.last;Last;Auto;Auto;;;;;"}};
+  for (const auto& [slot, text] : cards)
+    assert(writer.append_button(slot, bytes(text), text.size()) == PanelConfigStatus::OK);
+  // The folder reuses the shells of both whole and Mini cards.
+  const std::string_view child = "~/Bm,1,2m|,light.child,Child,Auto,Auto,,,,|,light.small,Small,Auto,Auto,,,,",
+                         key = "button_order", order = "1m/2m/3m/31m,4w,,5r1c4,,/6r3c3";
+  assert(writer.append_subpage(3, bytes(child), child.size()) == PanelConfigStatus::OK);
+  assert(writer.append_setting(bytes(key), key.size(), bytes(order), order.size()) == PanelConfigStatus::OK);
+  assert(writer.finish(&size) == PanelConfigStatus::OK);
+  PageStore store;
+  assert(PageStore::stage_v1(document.data(), size, limits, 11, storage.data(), storage.size(), &store) ==
+         PageStoreStatus::OK);
+
+  Arena arena;
+  Subscriptions subscriptions;
+  PageCardDependencies dependencies;
+  PageEntityStateRuntime state(dependencies, arena, subscriptions, {2048, 2048, 8192});
+  auto* page = lv_obj_create(lv_screen_active());
+  std::array<lv_coord_t, 11> columns{};
+  std::array<lv_coord_t, 7> rows{};
+  std::fill_n(columns.begin(), 10, LV_GRID_FR(1));
+  std::fill_n(rows.begin(), 6, LV_GRID_FR(1));
+  columns[10] = rows[6] = LV_GRID_TEMPLATE_LAST;
+  lv_obj_set_style_pad_all(page, 5, LV_PART_MAIN);
+  lv_obj_set_style_pad_row(page, 10, LV_PART_MAIN);
+  lv_obj_set_style_pad_column(page, 10, LV_PART_MAIN);
+  lv_obj_set_style_border_width(page, 0, LV_PART_MAIN);
+  lv_obj_set_size(page, 1020, 558);
+  lv_obj_set_grid_dsc_array(page, columns.data(), rows.data());
+  std::array<PageBasicWidgets, Slots> widgets{};
+  for (auto& w : widgets) {
+    w.button = lv_button_create(page);
+    lv_obj_set_style_pad_all(w.button, 16, LV_PART_MAIN);
+    w.fill = lv_obj_create(w.button);
+    w.icon = lv_label_create(w.button);
+    w.label = lv_label_create(w.button);
+    lv_obj_align(w.label, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+    w.sensor_container = lv_obj_create(w.button);
+    w.value = lv_label_create(w.sensor_container);
+    w.unit = lv_label_create(w.sensor_container);
+    w.subpage_chevron = lv_label_create(w.button);
+    lv_label_set_text(w.subpage_chevron, ">");
+    lv_obj_align(w.subpage_chevron, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
+  }
+  PageBasicTheme theme;
+  theme.sensor_font = &lv_font_montserrat_14;
+  theme.subpage_chevrons_enabled = true;
+  Actions<Slots> actions;
+  {
+    PageBasicLvglPort<Slots> port(arena, state, widgets, {limits.grid_cells(), limits.grid_columns, 2}, theme,
+                                  actions.callbacks());
+    assert(port.initialize());
+    PageRendererRuntime<Slots> renderer(limits, arena, port);
+    actions.renderer = &renderer;
+    assert(renderer.prepare(store) && state.prepare(store));
+    renderer.activate_prepared(store);
+    state.activate_prepared(store);
+    subscriptions.send("sensor.mini", "", "21.4");
+    subscriptions.send("light.last", "", "on");
+    const auto shown = [&](CardId card) {
+      for (size_t i = 0; i < Slots; ++i)
+        if (renderer.binding(i).binding && !renderer.binding(i).back && renderer.binding(i).card == card) return i;
+      assert(false);
+      return Slots;
+    };
+    const auto hidden = [](lv_obj_t* object) { return lv_obj_has_flag(object, LV_OBJ_FLAG_HIDDEN); };
+    const auto icon_only = [&](size_t index) {
+      const auto& w = widgets[index];
+      assert(!hidden(w.button) && !hidden(w.icon) && hidden(w.label) && hidden(w.sensor_container) && hidden(w.fill));
+      lv_area_t button, icon;
+      lv_obj_get_coords(w.button, &button);
+      lv_obj_get_coords(w.icon, &icon);
+      assert(std::abs(button.x1 + button.x2 - icon.x1 - icon.x2) <= 2);
+      assert(std::abs(button.y1 + button.y2 - icon.y1 - icon.y2) <= 2);
+    };
+    const auto draw = [&]() { renderer.update_visible(); lv_obj_update_layout(page); };
+    const auto child_page = store.card(2)->target;
+    size_t toggles = 0;
+    for (int cycle = 0; cycle < 3; ++cycle) {
+      draw();
+      const size_t mini = shown(0), sensor = shown(1), folder = shown(2), last = shown(30), wide = shown(3);
+      for (const auto index : {mini, sensor, folder, last}) icon_only(index);
+      // Four Minis and their gaps fill exactly one whole cell beside a wide card.
+      const auto* first = widgets[mini].button;
+      const auto* corner = widgets[last].button;
+      assert(lv_obj_get_width(first) == 92 && lv_obj_get_width(widgets[wide].button) == 4 * 92 + 3 * 10);
+      assert(lv_obj_get_x(widgets[sensor].button) == lv_obj_get_x(first) + 92 + 10);
+      assert(lv_obj_get_y(widgets[folder].button) == lv_obj_get_y(first) + lv_obj_get_height(first) + 10);
+      assert(lv_obj_get_x(corner) + 92 + 10 == lv_obj_get_x(widgets[wide].button));
+      assert(lv_obj_get_height(widgets[wide].button) == 2 * lv_obj_get_height(first) + 10);
+      assert(!hidden(widgets[wide].label) && hidden(widgets[wide].subpage_chevron));
+      assert(!hidden(widgets[folder].subpage_chevron) && hidden(widgets[mini].subpage_chevron));
+      assert(lv_obj_has_state(widgets[last].button, LV_STATE_CHECKED));
+      // A strip shows its name beside the icon, on one line that stays inside.
+      const auto& strip = widgets[shown(4)];
+      assert(lv_obj_get_width(strip.button) == 4 * 92 + 3 * 10 && lv_obj_get_height(strip.button) == lv_obj_get_height(first));
+      assert(!hidden(strip.icon) && !hidden(strip.label) && hidden(strip.sensor_container) && hidden(strip.fill));
+      lv_area_t box, icon, name;
+      lv_obj_get_coords(strip.button, &box);
+      lv_obj_get_coords(strip.icon, &icon);
+      lv_obj_get_coords(strip.label, &name);
+      assert(icon.x1 >= box.x1 && name.x1 > icon.x2 && name.x2 <= box.x2 && name.y1 >= box.y1 && name.y2 <= box.y2);
+      assert(lv_obj_get_height(strip.label) <= lv_obj_get_style_text_font(strip.label, LV_PART_MAIN)->line_height);
+      assert(std::abs(box.y1 + box.y2 - name.y1 - name.y2) <= 2);
+      // Other sizes start at any half cell and keep the ordinary content.
+      const auto& free = widgets[shown(5)];
+      assert(lv_obj_get_x(free.button) == lv_obj_get_x(first) + 92 + 10 && lv_obj_get_width(free.button) == 3 * 92 + 2 * 10);
+      assert(lv_obj_get_height(free.button) == 3 * lv_obj_get_height(first) + 2 * 10 && !hidden(free.label));
+      toggles = actions.toggles;
+      click(widgets[mini].button);
+      assert(actions.toggles == toggles + 1 && actions.last.card == 0);
+      assert(renderer.open_page(child_page));
+      draw();
+      const auto first_child = store.page(child_page)->first_card;
+      const auto& whole = widgets[shown(first_child)];
+      assert(!hidden(whole.label) && lv_obj_get_width(whole.button) == 2 * 92 + 10);
+      assert(std::strcmp(lv_label_get_text(whole.label), "Child") == 0);
+      icon_only(shown(first_child + 1));
+      for (size_t i = 0; i < Slots; ++i)
+        if (renderer.binding(i).back) {
+          icon_only(i);
+          assert(lv_obj_get_width(widgets[i].button) == 92 && lv_obj_get_x(widgets[i].button) > 92);
+        }
+      assert(renderer.back());
+    }
+    assert(port.memory().text_truncations == 0);
+    renderer.retire_active();
+    state.retire_active();
+  }
+  lv_obj_delete(page);
+  std::printf("%s: Mini cards keep whole-cell geometry, centred icons and taps\n", limits.device_profile);
+}
 int main() {
   std::setvbuf(stdout, nullptr, _IOLBF, 0);
   lv_init();
@@ -7964,6 +8111,11 @@ int main() {
     const char* filter = std::getenv("ESPCONTROL_TEST_DEVICE");
     if (filter && std::strcmp(filter, limits.device_profile) != 0) continue;
     const char* family = std::getenv("ESPCONTROL_TEST_FAMILY");
+    if (limits.grid_subdivision > 1) {
+      // Whole cards behave as on the undivided panel of the same size.
+      if (!family || std::strcmp(family, "mini_cards") == 0) mini_card_profile<32>(limits);
+      continue;
+    }
     if (!family || std::strcmp(family, "on_pattern") == 0) {
       switch (limits.slot_count) {
         case 6: on_pattern_profile<6>(limits); break;

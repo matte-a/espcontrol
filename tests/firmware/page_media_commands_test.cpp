@@ -202,8 +202,10 @@ void cycles(const DeviceUiLimits& limits) {
     ++h.port.binding;
   }
   PageCardCommandValue dormant_value;
-  assert(!h.policy.admit(h.doc.store, h.token(31), PageCardCommandKind::MEDIA_ACTION, dormant_value));
-  assert(!h.action(31));
+  if (limits.slot_count < 32) {
+    assert(!h.policy.admit(h.doc.store, h.token(31), PageCardCommandKind::MEDIA_ACTION, dormant_value));
+    assert(!h.action(31));
+  }
   const auto child = h.doc.store.page(1)->first_card;
   assert(h.seek(child, 1) && h.action(child + 1, 1));
   assert(h.commands.loop() == PageCardCommandResult::DISPATCHED &&

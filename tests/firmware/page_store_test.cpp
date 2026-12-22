@@ -18,7 +18,7 @@ using namespace espcontrol::configuration;
 namespace {
 
 struct Document {
-  std::array<uint8_t, 40 * 1024> buffer{};
+  std::array<uint8_t, 96 * 1024> buffer{};
   PanelConfigWriter writer{buffer.data(), buffer.size()};
   size_t size{0};
 
@@ -41,7 +41,7 @@ struct Document {
   void finish() { assert(writer.finish(&size) == PanelConfigStatus::OK); }
 };
 
-using Arena = std::array<uint32_t, 40 * 1024>;
+using Arena = std::array<uint32_t, 80 * 1024>;
 
 void equal_fields(const PageStore &store, const CardDefinition &card, const ParsedCfg &expected) {
   const std::array<std::string, 9> fields = {expected.entity, expected.label,

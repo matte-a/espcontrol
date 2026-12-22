@@ -23,6 +23,8 @@ export interface DeviceConfig {
   readonly cardCurveRadii?: Readonly<Record<string, number>>;
   readonly continuousCorners?: boolean;
   readonly slots: number;
+  /** 2 splits every cell into quarters so cards can use the Mini size. */
+  readonly gridSubdivision?: 1 | 2;
   readonly cols: number;
   readonly rows: number;
   readonly screenSize: string;

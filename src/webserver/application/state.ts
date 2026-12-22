@@ -3,6 +3,8 @@ import type { ApplicationLayoutState } from "./application_context";
 export interface UiRuntimeState {
     els: any;
     dragSrcPos: any;
+    /** The cell under the pointer when the drag began. */
+    dragGrabPos: number;
     didDrag: any;
     previewPlaceholder: any;
     previewDropIdx: any;
@@ -26,6 +28,7 @@ export function createUiRuntimeState(
     const runtime: UiRuntimeState = {
         els: {},
         dragSrcPos: -1,
+        dragGrabPos: -1,
         didDrag: false,
         previewPlaceholder: null,
         previewDropIdx: -1,

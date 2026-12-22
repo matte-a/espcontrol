@@ -34,6 +34,14 @@ struct DeviceUiLimits {
   size_t ha_state_bytes;
   uint8_t portrait_columns;
   uint8_t portrait_slots;
+  // Divided grids hold more cards than whole cells. Zero cells means the two
+  // are the same, which is every display without Mini cards.
+  uint8_t divided_grid_cells{0};
+  uint8_t grid_subdivision{1};
+
+  constexpr uint8_t grid_cells() const {
+    return divided_grid_cells ? divided_grid_cells : slot_count;
+  }
 
   constexpr size_t max_child_cards() const {
     return max_first_level_subpages * cards_per_subpage;

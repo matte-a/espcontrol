@@ -1,3 +1,4 @@
+import { setGridSubdivision } from "./model/grid";
 import type { DeviceConfig } from "./state/types";
 
 declare const __ESPCONTROL_DEFAULT_DEVICE_ID__: string;
@@ -43,6 +44,7 @@ function selectDeviceProfile(slug: string): void {
       `Unsupported EspControl device profile: ${slug || "missing"}`,
     );
   deviceId = slug;
+  setGridSubdivision(profile.gridSubdivision);
   deviceConfig = {
     ...profile,
     timezoneOptions: __ESPCONTROL_TIMEZONE_OPTIONS__,

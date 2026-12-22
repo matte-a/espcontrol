@@ -17,7 +17,8 @@
       "docsPath": "/screens/jc1060p470-v3"
     },
     "web": {
-      "continuousCorners": true
+      "continuousCorners": true,
+      "gridSubdivision": 2
     },
     "firmware": {
       "package": {

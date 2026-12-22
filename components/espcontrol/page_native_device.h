@@ -154,7 +154,7 @@ public:
     const auto display = display_profile_from_grid_config(config);
     display_activate_profile(display);
     set_display_temperature_unit(config.temperature_unit, config.timezone);
-    configure_grid_layout(grid, config.num_slots, config.cols);
+    configure_grid_layout(grid, config.num_slots, config.cols, limits.grid_subdivision);
     for (const auto &slot : source) {
       apply_grid_card_corners(slot.btn, config.card_corner_radius,
                               config.continuous_card_corners);
@@ -218,7 +218,8 @@ public:
     theme.temperature_unit = fahrenheit ? "°F" : "°C";
     styles_.profile(next);
     if (!scene_.reconfigure({static_cast<uint16_t>(config.num_slots),
-                             static_cast<uint16_t>(config.cols)},
+                             static_cast<uint16_t>(config.cols),
+                             static_cast<uint16_t>(GRID_SUBDIVISION)},
                             theme)) {
       styles_.profile(previous);
       return false;
@@ -227,7 +228,7 @@ public:
     platform_.profile(config.modal_profile);
     display_activate_profile(next.display);
     set_display_temperature_unit(config.temperature_unit, config.timezone);
-    configure_grid_layout(previous.grid, config.num_slots, config.cols);
+    configure_grid_layout(previous.grid, config.num_slots, config.cols, GRID_SUBDIVISION);
     set_control_modal_grid_metrics(previous.grid, config.cols,
                                    (config.num_slots + config.cols - 1) /
                                        config.cols,
@@ -272,7 +273,8 @@ private:
         scene_(
             limits, allocator_, budget, bank_.widgets,
             {static_cast<uint16_t>(config.num_slots),
-             static_cast<uint16_t>(config.cols)},
+             static_cast<uint16_t>(config.cols),
+             limits.grid_subdivision},
             initial_theme(styles_.profile(), config), page_timezone_resolver(),
             {+[](const char *text) { return espcontrol_i18n(text); },
              +[](const char *key) { return espcontrol_i18n_key(key); }},

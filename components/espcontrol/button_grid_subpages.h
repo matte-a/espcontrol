@@ -334,6 +334,97 @@ inline bool subpage_back_token_span(const std::string &order_str, size_t start, 
   return true;
 }
 
+// Finds Back in one saved cell and its size in half cells. Only a size that
+// ordinary grids never save ("1m/Bm=Home", "/Br2c2") shares a cell with other
+// cards, so a "/" in an older label is not taken for a separator.
+inline bool subpage_back_in_cell(const std::string &order_str, size_t start, size_t &end,
+                                 size_t *label_start = nullptr, int *quarter = nullptr,
+                                 int *rows = nullptr, int *cols = nullptr) {
+  char suffix = '\0';
+  if (subpage_back_token_span(order_str, start, end, suffix, label_start)) {
+    int row_span = 1, col_span = 1;
+    grid_token_spans(suffix, row_span, col_span);
+    if (rows) *rows = row_span * 2;
+    if (cols) *cols = col_span * 2;
+    if (quarter) *quarter = 0;
+    return true;
+  }
+  for (int part = 0; part < 4 && start <= end; part++) {
+    size_t stop = order_str.find(QUARTER_SEPARATOR, start);
+    if (stop == std::string::npos || stop > end) stop = end;
+    size_t first = start;
+    while (first < stop && std::isspace(static_cast<unsigned char>(order_str[first]))) first++;
+    if (first < stop && order_str[first] == 'B') {
+      size_t base_end = order_str.find('=', first);
+      const bool labelled = base_end != std::string::npos && base_end < stop;
+      if (!labelled) base_end = stop;
+      while (base_end > first && std::isspace(static_cast<unsigned char>(order_str[base_end - 1]))) base_end--;
+      const size_t token_end = base_end;
+      int half_rows = 2, half_cols = 2;
+      take_free_size(order_str, first + 1, base_end, half_rows, half_cols);
+      if (base_end == first + 1 && token_end > base_end &&
+          (order_str[base_end] == CARD_SIZE_MINI_TOKEN || order_str[base_end] == 'r')) {
+        if (label_start) *label_start = labelled ? order_str.find('=', first) + 1 : std::string::npos;
+        if (quarter) *quarter = part;
+        if (rows) *rows = half_rows;
+        if (cols) *cols = half_cols;
+        end = stop;
+        return true;
+      }
+    }
+    start = stop + 1;
+  }
+  return false;
+}
+
+// Reads every card of a page on a free grid. In a folder, an order that does
+// not place Back keeps the first cell for it and starts at the second.
+inline void parse_free_order(const std::string &order, int cells, int slot_limit, bool folder,
+                             FreeOrder &result) {
+  result = {};
+  if (slot_limit > MAX_GRID_SLOTS) slot_limit = MAX_GRID_SLOTS;
+  bool seen[MAX_GRID_SLOTS + 1] = {};
+  size_t start = 0;
+  for (int cell = 0; cell < cells && start <= order.size(); cell++) {
+    size_t comma = order.find(',', start);
+    if (comma == std::string::npos) comma = order.size();
+    int back_quarter = -1, back_rows = 2, back_cols = 2;
+    size_t back_end = comma;
+    if (folder && subpage_back_in_cell(order, start, back_end, nullptr, &back_quarter, &back_rows, &back_cols)) {
+      if (!result.has_back) {
+        // Back comes first, so that no other card can take its place.
+        for (int index = result.count++; index > 0; index--) result.cards[index] = result.cards[index - 1];
+        result.cards[0] = {0, cell, back_quarter, back_rows, back_cols};
+        result.has_back = true;
+      }
+    } else {
+      back_quarter = -1;
+    }
+    for (int quarter = 0; quarter < 4 && start <= comma; quarter++) {
+      size_t stop = order.find(QUARTER_SEPARATOR, start);
+      if (stop == std::string::npos || stop > comma) stop = comma;
+      size_t end = stop;
+      while (end > start && std::isspace(static_cast<unsigned char>(order[end - 1]))) end--;
+      FreeCard card{0, cell, quarter, 2, 2};
+      take_free_size(order, start, end, card.rows, card.cols);
+      card.slot = quarter == back_quarter ? 0 : parse_positive_int_span(order, start, end);
+      if (card.slot >= 1 && card.slot <= slot_limit && !seen[card.slot]) {
+        seen[card.slot] = true;
+        result.cards[result.count++] = card;
+      }
+      start = stop + 1;
+    }
+    start = comma + 1;
+  }
+  if (!folder || result.has_back) return;
+  for (int index = result.count++; index > 0; index--) {
+    result.cards[index] = result.cards[index - 1];
+    result.cards[index].cell++;
+  }
+  result.cards[0] = {};
+  while (result.cards[result.count - 1].cell >= cells) result.count--;
+}
+
 inline std::string get_subpage_back_custom_label(const std::string &order_str) {
   if (order_str.empty()) return std::string{};
   size_t st = 0;
@@ -341,12 +432,12 @@ inline std::string get_subpage_back_custom_label(const std::string &order_str) {
     size_t cm = order_str.find(',', st);
     if (cm == std::string::npos) cm = order_str.length();
     if (cm > st) {
-      char suffix = '\0';
       size_t label_start = std::string::npos;
-      if (subpage_back_token_span(order_str, st, cm, suffix, &label_start)) {
+      size_t token_end = cm;
+      if (subpage_back_in_cell(order_str, st, token_end, &label_start)) {
         if (label_start != std::string::npos) {
           size_t label_end = order_str.find(':', label_start);
-          if (label_end == std::string::npos || label_end > cm) label_end = cm;
+          if (label_end == std::string::npos || label_end > token_end) label_end = token_end;
           std::string label = decode_compact_subpage_field(order_str, label_start, label_end - label_start);
           return label.empty() ? std::string{} : label;
         }
@@ -369,13 +460,13 @@ inline std::string get_subpage_back_color(const std::string &order_str) {
   while (start < order_str.size()) {
     size_t end = order_str.find(',', start);
     if (end == std::string::npos) end = order_str.size();
-    char suffix = '\0';
     size_t label_start = std::string::npos;
-    if (subpage_back_token_span(order_str, start, end, suffix, &label_start)) {
+    size_t token_end = end;
+    if (subpage_back_in_cell(order_str, start, token_end, &label_start)) {
       if (label_start == std::string::npos) return "";
       const size_t separator = order_str.find(':', label_start);
-      if (separator == std::string::npos || separator >= end) return "";
-      return normalize_card_color_value(order_str.substr(separator + 1, end - separator - 1));
+      if (separator == std::string::npos || separator >= token_end) return "";
+      return normalize_card_color_value(order_str.substr(separator + 1, token_end - separator - 1));
     }
     start = end + 1;
   }

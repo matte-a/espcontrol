@@ -8,7 +8,7 @@
 #ifdef ESPCONTROL_DEVICE_UI_SLOT_COUNT
 #define ESPCONTROL_MAX_GRID_SLOTS ESPCONTROL_DEVICE_UI_SLOT_COUNT
 #else
-#define ESPCONTROL_MAX_GRID_SLOTS 25
+#define ESPCONTROL_MAX_GRID_SLOTS 32
 #endif
 #endif
 
@@ -19,6 +19,13 @@ static_assert(ESPCONTROL_MAX_GRID_SLOTS == ESPCONTROL_DEVICE_UI_SLOT_COUNT,
 
 constexpr int MAX_GRID_SLOTS = ESPCONTROL_MAX_GRID_SLOTS;
 static_assert(MAX_GRID_SLOTS > 0, "ESPCONTROL_MAX_GRID_SLOTS must be positive");
+// Two means every whole cell can be split into four Mini cards.
+constexpr int GRID_SUBDIVISION =
+#ifdef ESPCONTROL_DEVICE_UI_SLOT_COUNT
+    espcontrol::DEVICE_UI_LIMITS.grid_subdivision;
+#else
+    1;
+#endif
 // Keep the existing conservative per-page scratch capacity during migration.
 // This serves legacy first-level encoding, never a retained nested tree.
 constexpr int MAX_SUBPAGE_ITEMS = MAX_GRID_SLOTS * MAX_GRID_SLOTS;

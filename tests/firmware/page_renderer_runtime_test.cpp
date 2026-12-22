@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 
@@ -239,6 +240,102 @@ void layouts_and_rotation() {
   assert(cells[17].visible&&!cells[18].visible&&!cells[19].visible);
   assert(twenty.store.card_count()>=20);assert(twenty.store.card(19)!=nullptr);
 }
+void mini_card_layouts() {
+  const auto &limits=DEVICE_UI_PROFILES[10];
+  assert(limits.grid_subdivision==2 && limits.slot_count==32 && limits.grid_cells()==15);
+  const PageViewGeometry divided{15,5,2};
+  std::array<PageCellLayout,32>cells{};PageBackAppearance back;
+  const auto compile=[&](const auto &fixture,PageId page,PageViewGeometry geometry){
+    assert(compile_page_layout(fixture.store,page,geometry,cells.data(),cells.size(),&back));
+  };
+  const auto find=[&](const auto &fixture,PageId page,int slot)->const PageCellLayout *{
+    const auto id=fixture.store.page(page)->first_card+slot-1;const PageCellLayout *found=nullptr;
+    for(const auto &cell:cells)if(cell.visible&&!cell.back&&cell.card==id){assert(!found);found=&cell;}
+    return found;
+  };
+  const auto spot=[&](const PageCellLayout *cell,int column,int row,int columns,int rows){
+    assert(cell&&cell->track_column==column&&cell->track_row==row&&cell->track_columns==columns&&cell->track_rows==rows);
+    assert(cell->column==column/2&&cell->row==row/2&&cell->compact==(std::min(columns,rows)==1));
+  };
+  const auto at=[&](const PageCellLayout *cell,int column,int row,int quarter){
+    spot(cell,column*2+quarter%2,row*2+quarter/2,1,1);assert(cell->column_span==1&&cell->row_span==1);
+  };
+  const auto no_overlap=[&](const PageViewGeometry &geometry){
+    std::array<bool,60>used{};
+    for(const auto &cell:cells)if(cell.visible)
+      for(int r=0;r<cell.track_rows;++r)for(int c=0;c<cell.track_columns;++c){
+        assert(cell.track_column+c<geometry.columns*2);
+        auto &taken=used.at((cell.track_row+r)*geometry.columns*2+cell.track_column+c);assert(!taken);taken=true;
+      }
+  };
+  // Quarters run top left, top right, bottom left, bottom right. Card numbers
+  // may exceed the fifteen cells, and whole cards keep their usual shells.
+  Fixture mixed(limits,true,true," 31m / 2m//3m ,4w,,32,,///30m");
+  compile(mixed,0,divided);
+  at(find(mixed,0,31),0,0,0);at(find(mixed,0,2),0,0,1);at(find(mixed,0,3),0,0,3);at(find(mixed,0,30),0,1,3);
+  const auto *wide=find(mixed,0,4);assert(wide==&cells[1]&&!wide->compact&&wide->column_span==2&&wide->column==1);
+  spot(wide,2,0,4,2);assert(find(mixed,0,32)==&cells[3]&&!find(mixed,0,1));
+  // Rotation keeps the cell order with other columns.
+  compile(mixed,0,{15,3,2});at(find(mixed,0,30),2,1,3);
+  // Any card may start at a half cell and span any number of them.
+  Fixture free(limits,true,true,"1m/2,,3r1c3/4r2c1,,5r3c3,//6r2c1,/7r5c5");
+  compile(free,0,divided);no_overlap(divided);
+  spot(find(free,0,1),0,0,1,1);spot(find(free,0,2),1,0,2,2);spot(find(free,0,3),4,0,3,1);
+  spot(find(free,0,6),0,3,1,2);assert(!find(free,0,6)->inline_label()&&find(free,0,3)->inline_label());
+  // The fifth card overlaps the edge, so it takes the nearest place; content follows the ordinary size inside.
+  assert(find(free,0,5)&&find(free,0,5)->track_columns==3&&find(free,0,5)->column_span==1&&find(free,0,5)->row_span==1);
+  assert(find(free,0,7)&&find(free,0,4));
+  // A full page binds thirty-two cards.
+  std::string full;for(int slot=1;slot<=32;++slot)full+=std::to_string(slot)+"m"+(slot%4?"/":",");
+  Fixture packed(limits,true,true,full);compile(packed,0,divided);
+  for(int slot=1;slot<=32;++slot)at(find(packed,0,slot),(slot-1)/4%5,(slot-1)/4/5,(slot-1)%4);
+  // Damaged orders never overlap and never lose a card; repeated and foreign parts are dropped.
+  Fixture damaged(limits,true,true,"1w,2m/3m,4m/4m/99m/x/5m,6m/7,15,,,,,,,,,,8m,9m");
+  compile(damaged,0,divided);no_overlap(divided);
+  for(const int slot:{1,2,3,4,6,7,8,15})assert(find(damaged,0,slot));
+  assert(!find(damaged,0,5)&&!find(damaged,0,9));at(find(damaged,0,4),2,0,0);at(find(damaged,0,8),4,2,0);
+  std::string crowded;for(int slot=1;slot<=15;++slot)crowded+=std::to_string(slot)+"b,";
+  Fixture large(limits,true,true,crowded);compile(large,0,divided);no_overlap(divided);
+  for(int slot=1;slot<=15;++slot)assert(find(large,0,slot));
+  // An undivided grid reads ordinary orders as it always has.
+  compile(large,0,{15,5});for(const auto &cell:cells)assert(!cell.compact&&cell.track_column==cell.column&&cell.track_columns==cell.column_span);
+  // Folders: Back is implied in cell zero unless the order places it.
+  const auto folder=[&](const std::string &order) {
+    std::array<uint8_t,4096>document{};size_t size=0;PanelConfigWriter w(document.data(),document.size());
+    const auto bytes=[](const std::string &text){return reinterpret_cast<const uint8_t *>(text.data());};
+    const std::string profile=limits.device_profile,button=";Rooms;Home;Auto;;;subpage;;",
+        child=order+"|light.a,A,Auto,Auto,,,,|light.b,B,Auto,Auto,,,,|light.c,C,Auto,Auto,,,,",key="button_order",root="1m";
+    assert(w.begin()==PanelConfigStatus::OK&&w.append_device_profile(bytes(profile),profile.size())==PanelConfigStatus::OK);
+    assert(w.append_button(1,bytes(button),button.size())==PanelConfigStatus::OK);
+    assert(w.append_subpage(1,bytes(child),child.size())==PanelConfigStatus::OK);
+    assert(w.append_setting(bytes(key),key.size(),bytes(root),root.size())==PanelConfigStatus::OK);
+    assert(w.finish(&size)==PanelConfigStatus::OK);
+    struct Folder {alignas(std::max_align_t)std::array<uint8_t,32768>storage{};PageStore store;};
+    auto fixture=std::make_unique<Folder>();
+    assert(PageStore::stage_v1(document.data(),size,limits,18,fixture->storage.data(),fixture->storage.size(),&fixture->store)==PageStoreStatus::OK);
+    return fixture;
+  };
+  const auto placed=folder("~1m//2m,B=Go%2FHome,3");compile(*placed,1,divided);
+  assert(cells[1].back&&back.custom_label=="Go/Home");
+  at(find(*placed,1,1),0,0,0);at(find(*placed,1,2),0,0,2);assert(find(*placed,1,3)==&cells[2]);
+  const auto implied=folder("~1m//2m,3");compile(*implied,1,divided);
+  assert(cells[0].back);at(find(*implied,1,1),1,0,0);at(find(*implied,1,2),1,0,2);assert(find(*implied,1,3)==&cells[2]);
+  // Back can be Mini too, alone or among Mini cards, with its label and colour.
+  const auto small=folder("~,1m/Bm=Go%2FHome:FF8C00/2m,3");compile(*small,1,divided);
+  const auto *arrow=&cells[1];for(const auto &cell:cells)if(cell.back)arrow=&cell;
+  assert(arrow->visible);at(arrow,1,0,1);
+  assert(back.custom_label=="Go/Home"&&back.custom_color&&back.background_color==0xFF8C00);
+  at(find(*small,1,1),1,0,0);at(find(*small,1,2),1,0,2);assert(find(*small,1,3)==&cells[2]);
+  const auto alone=folder("~Bm=Room,1");compile(*alone,1,divided);
+  assert(cells[0].back&&cells[0].compact&&back.custom_label=="Room"&&find(*alone,1,1)==&cells[1]);
+  const auto slash=folder("~B=A/B,1");compile(*slash,1,divided);
+  assert(cells[0].back&&!cells[0].compact&&back.custom_label=="A/B");
+  const auto strip=folder("~1m/Br1c3=A%2FB:112233,,/2,3r3c4");compile(*strip,1,divided);no_overlap(divided);
+  for(const auto &cell:cells)if(cell.back){spot(&cell,1,0,3,1);assert(cell.inline_label());}
+  assert(back.custom_label=="A/B"&&back.background_color==0x112233);spot(find(*strip,1,2),5,0,2,2);
+  const auto inside=folder("~/Br2c2,1");compile(*inside,1,divided);no_overlap(divided);
+  for(const auto &cell:cells)if(cell.back)spot(&cell,1,0,2,2);
+}
 struct StateResource final:PageRuntimeResources {
   bool prepare(const PageStore &)override{prepared=true;return !fail;}
   void discard_prepared()override{prepared=false;}
@@ -332,9 +429,11 @@ int main() {
       case 9:nested_navigation<9>(limits);profile_navigation<9>(limits);break;
       case 15:nested_navigation<15>(limits);profile_navigation<15>(limits);break;
       case 20:nested_navigation<20>(limits);profile_navigation<20>(limits);break;
+      case 32:nested_navigation<32>(limits);profile_navigation<32>(limits);break;
       default:assert(false);
     }
   }
+  mini_card_layouts();
   forced_refresh_polls();
   replacements_and_failures();layouts_and_rotation();composed_atomic_activation();binding_exhaustion_preserves_current_view();
   renderer_and_real_state_owner_share_one_transaction();

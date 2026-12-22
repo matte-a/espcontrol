@@ -4,7 +4,9 @@ import type { ClockBarFeature } from "./clock_bar_state";
 import { state } from "../state/app_instance";
 import type { NativePageTransfersFeature } from "./native_page_transfers";
 import * as EspControlModel from "../model";
-import { coveredCells } from "../model/grid";
+import { CARD_SIZE_MINI, coveredCells, gridSubdivision, sizeColSpan, sizeRowSpan, subpageCardLimit } from "../model/grid";
+import { draggedCardPosition, newCardSize } from "../features/preview_grid";
+import { PANEL_CONFIG_MAX_SLOT_COUNT } from "../model/panel_config";
 import type { CardEditorDraftController } from "../features/card_editor_draft_controller";
 import type { ConfigPersistenceFeature } from "./config_post_api";
 import type { ApplicationLayoutState } from "./application_context";
@@ -148,7 +150,8 @@ export function createPreviewInteractionsFeature(
     // ── Preview event delegation & drag ────────────────────────────────────
     function clearPlaceholder(this: any) {
         if (runtime.previewPlaceholder) {
-            runtime.previewPlaceholder.classList.remove("sp-drop-placeholder");
+            if (runtime.previewPlaceholder.classList.contains("sp-drop-ghost")) runtime.previewPlaceholder.remove();
+            else runtime.previewPlaceholder.classList.remove("sp-drop-placeholder");
             runtime.previewPlaceholder = null;
         }
     }
@@ -700,6 +703,7 @@ export function createPreviewInteractionsFeature(
                 return;
             var pos: any = parseInt(target.getAttribute("data-pos"), 10);
             runtime.dragSrcPos = pos;
+            runtime.dragGrabPos = gridSubdivision() > 1 ? getCellFromEvent(e, container) : pos;
             if (dependencies.layout.config.dragAnimation)
                 runtime.dragSrcEl = target;
             runtime.didDrag = true;
@@ -722,12 +726,35 @@ export function createPreviewInteractionsFeature(
             }
             setTimeout(function (this: any) { container.classList.remove("sp-drag-active"); }, 50);
         });
+        // A card on a free grid moves with the pointer that holds it, wherever it was grabbed.
+        function dropPosition(event: any) {
+            const cell = getCellFromEvent(event, container);
+            if (gridSubdivision() === 1) return cell;
+            const c = ctx();
+            return draggedCardPosition(runtime.dragSrcPos, runtime.dragGrabPos, cell,
+                c.sizes[c.grid[runtime.dragSrcPos]] || 1, c.maxSlots, dependencies.layout.gridCols);
+        }
         // Drop zone
         function updatePlaceholder(this: any, cellIdx?: any) {
             if (cellIdx === runtime.previewDropIdx)
                 return;
             runtime.previewDropIdx = cellIdx;
             clearPlaceholder();
+            if (gridSubdivision() > 1) {
+                // Half cells have no element of their own, so outline the landing area.
+                const c = ctx();
+                const cols = dependencies.layout.gridCols;
+                const size = c.sizes[c.grid[runtime.dragSrcPos]] || 1;
+                const pos = cellIdx;
+                const colSpan = sizeColSpan(size), rowSpan = sizeRowSpan(size);
+                const ghost = container.ownerDocument.createElement("div");
+                ghost.className = "sp-drop-ghost";
+                ghost.style.gridColumn = `${Math.min(pos % cols, cols - colSpan) + 1} / span ${colSpan}`;
+                ghost.style.gridRow = `${Math.min(Math.floor(pos / cols), dependencies.layout.gridRows - rowSpan) + 1} / span ${rowSpan}`;
+                container.appendChild(ghost);
+                runtime.previewPlaceholder = ghost;
+                return;
+            }
             var target: any = container.querySelector('[data-pos="' + cellIdx + '"]');
             if (target) {
                 runtime.previewPlaceholder = target;
@@ -750,7 +777,7 @@ export function createPreviewInteractionsFeature(
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
             if (dependencies.layout.config.dragAnimation) {
-                pendingCellIdx = getCellFromEvent(e, container);
+                pendingCellIdx = dropPosition(e);
                 if (runtime.dragRafPending)
                     return;
                 runtime.dragRafPending = true;
@@ -762,7 +789,7 @@ export function createPreviewInteractionsFeature(
                 });
             }
             else {
-                updatePlaceholder(getCellFromEvent(e, container));
+                updatePlaceholder(dropPosition(e));
             }
         });
         container.addEventListener("dragleave", function (this: any) {
@@ -890,7 +917,7 @@ export function createPreviewInteractionsFeature(
             if (s > 0)
                 used[s] = true;
         });
-        for (var i: any = 1; i <= dependencies.layout.previewSlots; i++) {
+        for (var i: any = 1; i <= Math.min(dependencies.layout.previewSlots, PANEL_CONFIG_MAX_SLOT_COUNT); i++) {
             if (!used[i])
                 return i;
         }
@@ -926,6 +953,9 @@ export function createPreviewInteractionsFeature(
         renderPreview();
         renderButtonSettings(true);
     }
+    function showPageFull(limit = PANEL_CONFIG_MAX_SLOT_COUNT) {
+        showBanner(`A page can hold up to ${limit} cards.`, "error");
+    }
     function addSlot(this: any, pos?: any) {
         if (isConfigLocked())
             return;
@@ -935,12 +965,18 @@ export function createPreviewInteractionsFeature(
         if (c.isSub) {
             var sp: any = getSubpage(state.editingSubpage);
             var newSlot: any = subpageFirstFreeSlot(sp);
+            if (newSlot > subpageCardLimit()) {
+                showPageFull(subpageCardLimit());
+                return;
+            }
             beginNewCardDraft(pos, newSlot, true);
         }
         else {
             var slot: any = firstFreeSlot();
-            if (slot < 0)
+            if (slot < 0) {
+                showPageFull();
                 return;
+            }
             beginNewCardDraft(pos, slot, false);
         }
     }
@@ -951,10 +987,17 @@ export function createPreviewInteractionsFeature(
         if (c.isSub)
             return;
         var slot: any = firstFreeSlot();
-        if (slot < 0)
+        if (slot < 0) {
+            showPageFull();
             return;
+        }
         state.buttons[slot - 1] = emptyButtonConfig("subpage");
-        state.grid[pos] = slot;
+        if (gridSubdivision() > 1) {
+            const size = newCardSize(state.grid, pos, c.maxSlots, dependencies.layout.gridCols);
+            if (size === CARD_SIZE_MINI) state.sizes[slot] = size;
+            placeSlotAt(state.grid, slot, pos, size);
+        }
+        else state.grid[pos] = slot;
         state.subpages[slot] = { order: [], buttons: [], grid: [], sizes: {} };
         buildSubpageGrid(state.subpages[slot]);
         dependencies.requestApi.postText(entityName("button_order"), serializeGrid(state.grid));
@@ -990,7 +1033,7 @@ export function createPreviewInteractionsFeature(
                 ? subpageFirstFreeSlot({ grid, buttons })
                 : firstFreeSlot(grid);
             const size = c.sizes[sourceSlot] || 1;
-            const placement = findDuplicatePlacement(grid, c.grid.indexOf(sourceSlot) + 1, size, c.maxSlots);
+            const placement = findDuplicatePlacement(grid, c.grid.indexOf(sourceSlot) + (size === CARD_SIZE_MINI ? 0 : 1), size, c.maxSlots);
             if (newSlot < 0 || placement.pos < 0) {
                 if (sourceSlots.length > 1) showBanner("There is not enough room to duplicate every card.", "error");
                 return;

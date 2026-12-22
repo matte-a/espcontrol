@@ -17,7 +17,7 @@ from device_ui_limits import profile_flag, render_header
 EXPECTED = {
     "guition-esp32-p4-jc1060p470": (15, 6, 8),
     "guition-esp32-p4-jc1060p470-v2": (15, 6, 8),
-    "guition-esp32-p4-jc1060p470-v3": (15, 6, 8),
+    "guition-esp32-p4-jc1060p470-v3": (32, 6, 8),
     "guition-esp32-p4-jc4880p443": (6, 6, 8),
     "guition-esp32-p4-jc4880p443-v3": (6, 6, 8),
     "guition-esp32-p4-jc8012p4a1": (20, 6, 8),
@@ -27,6 +27,9 @@ EXPECTED = {
     "esp32-p4-86-v3": (9, 6, 8),
     "guition-esp32-s3-4848s040": (9, 2, 4),
 }
+
+# Mini cards let these pages hold more cards than they have whole cells.
+DIVIDED_CELLS = {"guition-esp32-p4-jc1060p470-v3": 15}
 
 HARNESS = r'''
 #include <cassert>
@@ -41,7 +44,11 @@ int main() {
   static_assert(limits.slot_count == EXPECTED_SLOTS);
   static_assert(MAX_GRID_SLOTS == EXPECTED_SLOTS);
   static_assert(MAX_SUBPAGE_ITEMS >= limits.max_child_cards());
-  static_assert(limits.grid_columns * limits.grid_rows == EXPECTED_SLOTS);
+  static_assert(limits.grid_cells() == EXPECTED_CELLS);
+  static_assert(limits.grid_columns * limits.grid_rows == EXPECTED_CELLS);
+  static_assert(limits.portrait_slots <= EXPECTED_CELLS);
+  static_assert(limits.grid_subdivision == (EXPECTED_CELLS == EXPECTED_SLOTS ? 1 : 2));
+  static_assert(GRID_SUBDIVISION == limits.grid_subdivision);
   static_assert(limits.max_first_level_subpages == EXPECTED_SLOTS);
   static_assert(limits.cards_per_subpage == EXPECTED_SLOTS - 1);
   static_assert(limits.max_first_level_cards() == EXPECTED_SLOTS * EXPECTED_SLOTS);
@@ -101,9 +108,10 @@ def main():
             assert "ESPCONTROL_MAX_GRID_SLOTS=" not in device, slug
             output = directory / "test"
             definitions = [f"-D{flag}", f"-DEXPECTED_SLOTS={slots}",
+                           f"-DEXPECTED_CELLS={DIVIDED_CELLS.get(slug, slots)}",
                            f"-DEXPECTED_IMAGES={images}", f"-DEXPECTED_CHUNKS={chunks}",
                            f'-DEXPECTED_SLUG="{slug}"']
-            cards, pages = {6: (186, 37), 9: (657, 82), 15: (3165, 226), 20: (7620, 401)}[slots]
+            cards, pages = {6: (186, 37), 9: (657, 82), 15: (3165, 226), 20: (7620, 401), 32: (31776, 1025)}[slots]
             constrained = slug == "guition-esp32-s3-4848s040"
             definitions += [f"-DEXPECTED_CARDS={cards}", f"-DEXPECTED_PAGES={pages}",
                             f"-DEXPECTED_STORE={131072 if constrained else 262144}",

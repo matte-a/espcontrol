@@ -3,8 +3,8 @@ import { CARD_CONFIG_FIELDS, cloneCardConfig, emptyCardConfig, parseRawButtonCon
 import { rekeySubpageTriggers, rekeyTriggerCard } from "./trigger_card_id";
 import { encodeConfigField } from "./config_primitives";
 import { CARD_CONTRACT_SUBPAGE_TYPE_CODES, CARD_CONTRACT_SUBPAGE_TYPES_BY_CODE } from "../generated/card_contract";
-import { buildSubpageGrid, isBackOrderToken, parseBackOrderToken, parseRawSubpageConfig, serializeSubpageGrid } from "./subpage";
-import { coveredCells, parseGridOrder, serializeGridOrder, type SlotSizeMap } from "./grid";
+import { buildSubpageGrid, orderPlacesBack, parseRawSubpageConfig, serializeSubpageGrid } from "./subpage";
+import { CARD_SIZE_MINI, coveredCells, gridSubdivision, parseGridOrder, serializeGridOrder, subpageCardLimit, type SlotSizeMap } from "./grid";
 import { findDuplicatePlacement, placeSlotAt } from "../features/preview_grid";
 import { PANEL_CONFIG_MAX_SLOT_COUNT, PanelConfigError, type PanelConfigDocument } from "./panel_config";
 import { encodePanelPageDocument } from "./panel_config_conversion";
@@ -35,7 +35,7 @@ function cloneDocument(source: PanelConfigDocument): PanelConfigDocument {
   return { ...source, buttons: { ...source.buttons }, subpages: { ...source.subpages }, settings: { ...source.settings } };
 }
 function layoutCheck(layout: PageTransferLayout): void {
-  check(Number.isInteger(layout.slots) && layout.slots > 1 && layout.slots <= 32 &&
+  check(Number.isInteger(layout.slots) && layout.slots > 1 && layout.slots <= 32 * gridSubdivision() ** 2 &&
     Number.isInteger(layout.columns) && layout.columns > 0 && layout.columns <= layout.slots, "Invalid transfer layout");
 }
 function cardSlot(slot: number): void {
@@ -140,14 +140,15 @@ function writeCards(document: PanelConfigDocument, page: number, edits: Readonly
   document.subpages[page] = (compact ? "~" : "") + [order, ...tokens].join("|");
 }
 function updatedOrder(document: PanelConfigDocument, page: number, grid: readonly number[], sizes: SlotSizeMap, layout: PageTransferLayout): string {
-  if (!page) return serializeGridOrder(grid, sizes);
+  if (!page) return serializeGridOrder(grid, sizes, layout.columns);
   const previous = readPage(document, page);
-  const next = serializeSubpageGrid(grid, sizes, previous.backLabel, previous.backColor);
+  const next = serializeSubpageGrid(grid, sizes, previous.backLabel, previous.backColor, layout.columns);
   // Inactive records belong to the saved document, independently of this grid.
   const tokens = previous.order.split(",");
-  const hasBack = tokens.some(token => isBackOrderToken(parseBackOrderToken(token).token));
-  const tail = tokens.slice(layout.slots - (hasBack ? 0 : 1));
-  if (tail.length) { while (next.length < layout.slots) next.push(""); next.push(...tail); }
+  const hasBack = orderPlacesBack(tokens);
+  const cells = layout.slots / gridSubdivision() ** 2;
+  const tail = tokens.slice(cells - (hasBack ? 0 : 1));
+  if (tail.length) { while (next.length < cells) next.push(""); next.push(...tail); }
   return next.join(",");
 }
 function clearGridSlots(grid: number[], sizes: SlotSizeMap, slots: readonly number[], layout: PageTransferLayout): void {
@@ -200,7 +201,7 @@ export function planPageCardPaste(document: PanelConfigDocument, target: number,
     check(pageDepth(target) < 2 || entry.button.type !== "subpage", "Subpages can be at most two levels deep");
     let slot = 0;
     // Home runtime uses fixed grid identities; subpages can retain higher saved IDs.
-    const maxIdentity = target ? PANEL_CONFIG_MAX_SLOT_COUNT : layout.slots;
+    const maxIdentity = target ? subpageCardLimit() : Math.min(PANEL_CONFIG_MAX_SLOT_COUNT, layout.slots);
     for (let possible = 1; possible <= maxIdentity; ++possible) {
       const button = destination.buttons[possible - 1];
       const empty = !button || CARD_CONFIG_FIELDS.every(field => !button[field] ||
@@ -230,6 +231,8 @@ export function planPageCardDuplicate(document: PanelConfigDocument, captured: P
   verifyOrigin(document, captured.origin);
   const { page, slots } = captured.origin;
   const grid = pageGrid(document, page, layout).grid;
-  const positions = slots.map(slot => (grid.indexOf(slot) + 1) % layout.slots);
+  // A copied Mini card looks for room in its own cell first.
+  const positions = slots.map((slot, index) =>
+    (grid.indexOf(slot) + (captured.entries[index]?.size === CARD_SIZE_MINI ? 0 : 1)) % layout.slots);
   return planPageCardPaste(document, page, positions, captured.entries, layout);
 }

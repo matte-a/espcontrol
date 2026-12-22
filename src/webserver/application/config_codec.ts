@@ -207,23 +207,36 @@ export function createConfigCodecFeature(
         return !!(b && (b.type === "image" || (b.type === "sensor" && b.precision === "text") ||
             (b.type === "media" && mediaEditorMode(b.sensor) === "cover_art")));
     }
+    function wholeCols() { return layout.gridCols / EspControlModel.gridSubdivision(); }
+    function wholeRows() { return layout.gridRows / EspControlModel.gridSubdivision(); }
     function cardSupportsSquareMaxSizes(this: any, b?: any) {
-        return !cardIsWifiSharing(b) && layout.gridRows === 3 && layout.gridCols === 3;
+        return !cardIsWifiSharing(b) && wholeRows() === 3 && wholeCols() === 3;
     }
     function cardSupportsPortraitLargeSize(this: any, b?: any) {
-        return cardSupportsMaxSize(b) && layout.gridRows >= 4 && layout.gridCols >= 3;
+        return cardSupportsMaxSize(b) && wholeRows() >= 4 && wholeCols() >= 3;
     }
     function cardSupportsLandscapeLargeSize(this: any, b?: any) {
-        return cardSupportsMaxSize(b) && layout.gridRows >= 3 && layout.gridCols >= 4;
+        return cardSupportsMaxSize(b) && wholeRows() >= 3 && wholeCols() >= 4;
     }
     function cardSupportsUltraWideSize(this: any, b?: any) {
-        return !cardIsWifiSharing(b) && layout.gridCols >= 5;
+        return !cardIsWifiSharing(b) && wholeCols() >= 5;
     }
     function cardSizeFitsLayout(this: any, size?: any) {
         return sizeColSpan(size) <= layout.gridCols && sizeRowSpan(size) <= layout.gridRows;
     }
-    function normalizeCardSizeForConfig(this: any, b?: any, size?: any) {
+    function normalizeCardSizeForConfig(this: any, b?: any, size?: any): any {
         size = size || CARD_SIZE_SINGLE;
+        // Every card can be Mini, where only its icon shows. So can Back, which has no card.
+        if (size === EspControlModel.CARD_SIZE_MINI)
+            return EspControlModel.gridSubdivision() > 1 ? size : CARD_SIZE_SINGLE;
+        if (EspControlModel.isFreeCardSize(size)) {
+            if (EspControlModel.gridSubdivision() === 1 || cardIsWifiSharing(b) || !cardSizeFitsLayout(size)) return CARD_SIZE_SINGLE;
+            const rows = Math.floor(sizeRowSpan(size) / 2), cols = Math.floor(sizeColSpan(size) / 2);
+            if (rows <= 1 || cols <= 1 || (rows === 2 && cols === 2)) return size;
+            // Larger cards follow the ordinary size they contain, which not every card supports.
+            const ordinary = EspControlModel.presentationSize(size);
+            return ordinary !== CARD_SIZE_SINGLE && normalizeCardSizeForConfig(b, ordinary) === ordinary ? size : CARD_SIZE_SINGLE;
+        }
         // Wi-Fi sharing keeps its own allow-list, so it stays ahead of the
         // wider spans and never resolves to Ultra Wide.
         if (cardIsWifiSharing(b)) {
@@ -1011,7 +1024,7 @@ export function createConfigCodecFeature(
         return subpage;
     }
     function buildSubpageGrid(this: any, sp?: any) {
-        var result: any = EspControlModel.buildSubpageGrid(sp, layout.totalSlots, layout.gridCols);
+        var result: any = EspControlModel.buildSubpageGrid(sp, EspControlModel.gridPositionCount(layout.totalSlots, layout.previewSlots), layout.gridCols);
         sp.grid = result.grid;
         sp.sizes = result.sizes;
         return sp.grid;
@@ -1023,7 +1036,7 @@ export function createConfigCodecFeature(
         return JSON.stringify(sp.order) !== previousOrder;
     }
     function serializeSubpageGrid(this: any, sp?: any) {
-        return EspControlModel.serializeSubpageGrid(sp.grid, sp.sizes || {}, sp.backLabel || "Back", sp.backColor);
+        return EspControlModel.serializeSubpageGrid(sp.grid, sp.sizes || {}, sp.backLabel || "Back", sp.backColor, layout.gridCols);
     }
     function enterSubpage(this: any, homeSlot?: any) {
         if (!pageDepth(Number(homeSlot))) return;

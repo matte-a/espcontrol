@@ -674,6 +674,12 @@ inline lv_coord_t control_modal_home_card_width(lv_obj_t *btn,
     width = (layout.panel_w - gap * (metrics.cols - 1)) / metrics.cols;
   }
   if (width <= 0) width = layout.panel_w - layout.inset * 3;
+  if (GRID_SUBDIVISION > 1 && metrics.page) {
+    // A control opened from a Mini card keeps the width of a whole one.
+    const lv_coord_t gap = lv_obj_get_style_pad_column(metrics.page, LV_PART_MAIN);
+    const lv_coord_t whole = (layout.panel_w - gap * (metrics.cols - 1)) / metrics.cols;
+    if (width < whole) width = whole;
+  }
 
   lv_coord_t max_width = layout.panel_w - layout.inset * 3;
   if (max_width > 0 && width > max_width) width = max_width;

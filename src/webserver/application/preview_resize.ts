@@ -71,7 +71,7 @@ export function installPreviewResize(dependencies: PreviewResizeDependencies): v
         let target = targets.reduce((best, item) => distance(item, rect.width, rect.height) < distance(best, rect.width, rect.height) ? item : best);
         const previousStyle = card.getAttribute("style");
         const previousDraggable = hoveredCard === card ? hoveredDraggable : card.draggable;
-        const previousSizeClasses = CARD_SIZE_DEFINITIONS.map(item => item.className).filter(Boolean);
+        const previousSizeClasses = [...CARD_SIZE_DEFINITIONS.map(item => item.className).filter(Boolean), "sp-btn-mini-row"];
         const originalSizeClasses = previousSizeClasses.filter(name => card.classList.contains(name));
         const grid = card.parentElement!;
         const gridStyle = document.defaultView!.getComputedStyle(grid);
@@ -98,7 +98,7 @@ export function installPreviewResize(dependencies: PreviewResizeDependencies): v
             target = targets.reduce((best, item) => distance(item, width, height) < distance(best, width, height) ? item : best);
             card.classList.remove(...previousSizeClasses);
             const sizeClass = cardSizeClass(target.size);
-            if (sizeClass) card.classList.add(sizeClass);
+            if (sizeClass) card.classList.add(...sizeClass.split(" "));
             card.style.width = target.width + "px";
             card.style.height = target.height + "px";
         };

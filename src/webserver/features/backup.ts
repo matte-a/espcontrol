@@ -9,6 +9,7 @@ import {
   createBackupEnvelope,
   emptyCardConfig,
   normalizeBackupEnvelope,
+  gridSubdivision,
   planBackupButtonLayout,
   parseStructuredSubpageConfig,
   serializeGridOrder,
@@ -62,6 +63,8 @@ export interface BackupFeatureDependencies {
   readonly deviceId: string;
   readonly gridCols: number;
   readonly numSlots: number;
+  /** Grid positions, when they differ from the number of cards. */
+  readonly positions?: () => number;
   normalizeButtonConfig(button: CardConfig): CardConfig;
   parseSubpageConfig(value: string): FeatureSubpage;
   serializeSubpageConfig(subpage: FeatureSubpage): string;
@@ -118,7 +121,7 @@ export function createBackupFeature(dependencies: BackupFeatureDependencies): Ba
       subpage_objects: serializeSubpageObjects(snapshot.subpages),
       button_order: snapshot.button_order != null
         ? String(snapshot.button_order)
-        : serializeGridOrder(snapshot.grid || [], snapshot.sizes || {}),
+        : serializeGridOrder(snapshot.grid || [], snapshot.sizes || {}, dependencies.gridCols),
     });
   };
 
@@ -179,7 +182,7 @@ export function createBackupFeature(dependencies: BackupFeatureDependencies): Ba
     } else if (config.device && config.device !== targetDeviceId) {
       warnings.push(`Config was exported from a different panel (${config.device}) - layout may look different`);
     }
-    if (importedCount !== targetSlots) {
+    if (importedCount !== targetSlots && (gridSubdivision() === 1 || importedCount > targetSlots)) {
       warnings.push(`Backup has ${importedCount} slots, current config has ${targetSlots} - adapting`);
     }
 
@@ -188,6 +191,7 @@ export function createBackupFeature(dependencies: BackupFeatureDependencies): Ba
       config.button_order,
       targetSlots,
       dependencies.gridCols,
+      dependencies.positions?.() ?? targetSlots,
     );
     const subpages: Record<string, FeatureSubpage> = {};
     for (const [sourceKey, value] of Object.entries(config.subpages)) {

@@ -2369,6 +2369,11 @@ int main() {
   for (size_t i = 0; i < std::size(DEVICE_UI_PROFILES); ++i) {
     const auto& l = DEVICE_UI_PROFILES[i];
     switch (l.slot_count) {
+      case 32:
+        navigation<32, 6>(l);
+        handoff_cycles<32, 6>(l);
+        expanded_source_profile<32, 6>(l);
+        break;
       case 6:
         navigation<6, 6>(l);
         handoff_cycles<6, 6>(l);

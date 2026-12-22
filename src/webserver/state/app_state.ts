@@ -1,4 +1,5 @@
 import type { CardConfig } from "../contracts/types";
+import { PANEL_CONFIG_MAX_SLOT_COUNT } from "../model/panel_config";
 import { WEB_UI_COLORS } from "./ui_tokens";
 import type { AppState, DeviceConfig } from "./types";
 
@@ -25,8 +26,9 @@ export function defaultTimezoneOptionsForDevice(deviceConfig: DeviceConfig): str
 }
 
 export function createInitialState(deviceConfig: DeviceConfig): AppState {
-  const grid = Array.from({ length: deviceConfig.slots }, () => 0);
-  const buttons = Array.from({ length: deviceConfig.slots }, emptyCardConfig);
+  const divided = deviceConfig.gridSubdivision === 2;
+  const grid = Array.from({ length: deviceConfig.slots * (divided ? 4 : 1) }, () => 0);
+  const buttons = Array.from({ length: divided ? PANEL_CONFIG_MAX_SLOT_COUNT : deviceConfig.slots }, emptyCardConfig);
   return {
     grid, sizes: {}, buttons, onColor: WEB_UI_COLORS.primary, cardCurve: "Medium", cardCurveSupported: false,
     selectedSlots: [], lastClickedSlot: -1, clockBarLayout: null, clockBarLayoutSupported: false, clockBarLayoutSaving: false, clockBarSelectedItems: [], activeTab: "screen",

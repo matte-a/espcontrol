@@ -1,6 +1,12 @@
 import {
+  CARD_SIZE_MINI,
   clearSpans,
   coveredCells,
+  gridSubdivision,
+  sizeColSpan,
+  sizeRowSpan,
+  isCompactSize,
+  placementOrder,
   markSpannedCells,
   sizeFitsAt,
   type SlotSizeMap,
@@ -59,11 +65,24 @@ export function findPlacementCell(
   maxSlots: number,
   gridCols: number,
 ): number {
-  for (let offset = 0; offset < maxSlots; offset += 1) {
-    const candidate = (start + offset) % maxSlots;
-    if (canPlaceSlotAt(grid, candidate, size, maxSlots, gridCols)) return candidate;
-  }
-  return -1;
+  return placementOrder(start, size, maxSlots, gridCols)
+    .find((candidate) => canPlaceSlotAt(grid, candidate, size, maxSlots, gridCols)) ?? -1;
+}
+
+/** A new card fills its cell, or becomes Mini where only part of it is free. */
+export function newCardSize(grid: readonly number[], pos: number, maxSlots: number, gridCols: number): number {
+  const wholeCell = pos % gridCols % 2 === 0 && Math.floor(pos / gridCols) % 2 === 0;
+  return gridSubdivision() === 1 || (wholeCell && canPlaceSlotAt(grid, pos, 1, maxSlots, gridCols)) ? 1 : CARD_SIZE_MINI;
+}
+
+/** Where a dragged card lands when the pointer that grabbed it is over a cell. */
+export function draggedCardPosition(source: number, grabbed: number, pointer: number, size: number, maxSlots: number, gridCols: number): number {
+  if (pointer < 0 || grabbed < 0) return pointer;
+  const row = (pos: number) => Math.floor(pos / gridCols);
+  const col = (pos: number) => pos % gridCols;
+  const limit = (value: number, max: number) => Math.max(0, Math.min(max, value));
+  return limit(row(source) + row(pointer) - row(grabbed), maxSlots / gridCols - sizeRowSpan(size)) * gridCols +
+    limit(col(source) + col(pointer) - col(grabbed), gridCols - sizeColSpan(size));
 }
 
 export function findDuplicatePlacement(
@@ -79,6 +98,10 @@ export function findDuplicatePlacement(
   if (targetSize !== 1) {
     pos = findPlacementCell(grid, start, 1, maxSlots, gridCols);
     if (pos >= 0) return { pos, size: 1 };
+  }
+  if (gridSubdivision() > 1) {
+    pos = findPlacementCell(grid, start, CARD_SIZE_MINI, maxSlots, gridCols);
+    if (pos >= 0) return { pos, size: CARD_SIZE_MINI };
   }
   return { pos: -1, size: targetSize };
 }
@@ -110,6 +133,10 @@ export function placeOrderedGridEntries(
         ? index
         : findPlacementCell(grid, index, targetSize, maxSlots, gridCols);
     }
+    if (place < 0 && gridSubdivision() > 1) {
+      targetSize = CARD_SIZE_MINI;
+      place = findPlacementCell(grid, index, targetSize, maxSlots, gridCols);
+    }
     if (place < 0) continue;
 
     if (targetSize === 1) delete sizes[String(slot)];
@@ -123,12 +150,13 @@ export function resizeGridSlot(
   sourceGrid: readonly number[],
   sourceSizes: SlotSizeMap,
   slot: number,
-  pos: number,
+  currentPos: number,
   targetSize: number,
   maxSlots: number,
   gridCols: number,
   allowCardDisplacement: boolean,
 ): GridSlotResize {
+  const pos = currentPos;
   const grid = sourceGrid.slice(0, maxSlots);
   while (grid.length < maxSlots) grid.push(0);
   const sizes = { ...sourceSizes };
@@ -153,7 +181,7 @@ export function resizeGridSlot(
     displaced.push({ slot: displacedSlot, pos: anchor, size: displacedSize, cells: displacedCells });
   }
 
-  for (const cell of coveredCells(pos, currentSize, maxSlots, gridCols, true)) grid[cell] = 0;
+  for (const cell of coveredCells(currentPos, currentSize, maxSlots, gridCols, true)) grid[cell] = 0;
   for (const item of displaced) {
     for (const cell of item.cells) grid[cell] = 0;
   }
@@ -164,11 +192,13 @@ export function resizeGridSlot(
     const bArea = coveredCells(0, b.size, maxSlots, gridCols, true).length;
     return bArea - aArea || a.pos - b.pos;
   });
+  let attempts = 0;
   const placeDisplaced = (index: number, plannedGrid: number[]): number[] | null => {
     if (index >= orderedDisplaced.length) return plannedGrid;
     const item = orderedDisplaced[index]!;
-    for (let offset = 1; offset <= maxSlots; offset += 1) {
-      const candidate = (item.pos + offset) % maxSlots;
+    for (const candidate of placementOrder(gridSubdivision() > 1 ? item.pos : item.pos + 1, item.size, maxSlots, gridCols)) {
+      // Half cells allow very many arrangements; give up on a crowded page.
+      if (gridSubdivision() > 1 && (attempts += 1) > 20000) return null;
       if (!canPlaceSlotAt(plannedGrid, candidate, item.size, maxSlots, gridCols)) continue;
       const nextGrid = plannedGrid.slice();
       placeSlotAt(nextGrid, item.slot, candidate, item.size, gridCols);
@@ -177,12 +207,82 @@ export function resizeGridSlot(
     }
     return null;
   };
-  const plannedGrid = placeDisplaced(0, grid);
+  // Without enough free area no arrangement works, so skip the search.
+  const freeArea = grid.filter((cell) => cell === 0).length;
+  const neededArea = displaced.reduce((area, item) => area + item.cells.length, 0);
+  const plannedGrid = neededArea > freeArea ? null : placeDisplaced(0, grid);
   if (!plannedGrid) return { accepted: false, grid: sourceGrid.slice(), sizes: { ...sourceSizes } };
 
   if (targetSize === 1) delete sizes[String(slot)];
   else sizes[String(slot)] = targetSize;
   return { accepted: true, grid: plannedGrid, sizes };
+}
+
+/**
+ * Move cards on a free grid. The cards keep their arrangement, and cards in the
+ * way take the vacated space or the nearest free one. Nothing moves when a card
+ * would be left without a place.
+ */
+export function moveDividedGridCards(
+  sourceGrid: readonly number[],
+  sizes: SlotSizeMap,
+  moving: readonly number[],
+  fromPos: number,
+  toPos: number,
+  maxSlots: number,
+  gridCols: number,
+): SelectedGridMove {
+  const rejected = { accepted: false, grid: sourceGrid.slice() };
+  const grid = sourceGrid.slice(0, maxSlots);
+  while (grid.length < maxSlots) grid.push(0);
+  const sizeOf = (slot: number) => sizes[String(slot)] || 1;
+  const cards = moving.map((slot) => ({ slot, pos: grid.indexOf(slot), size: sizeOf(slot) }));
+  if (!cards.length || cards.some((card) => card.pos < 0) || toPos < 0 || toPos >= maxSlots) return rejected;
+
+  const row = (pos: number) => Math.floor(pos / gridCols);
+  const col = (pos: number) => pos % gridCols;
+  const limit = (delta: number, min: number, max: number) => Math.max(min, Math.min(max, delta));
+  const rowDelta = limit(row(toPos) - row(fromPos),
+    -Math.min(...cards.map((card) => row(card.pos))),
+    maxSlots / gridCols - Math.max(...cards.map((card) => row(card.pos) + sizeRowSpan(card.size))));
+  const colDelta = limit(col(toPos) - col(fromPos),
+    -Math.min(...cards.map((card) => col(card.pos))),
+    gridCols - Math.max(...cards.map((card) => col(card.pos) + sizeColSpan(card.size))));
+  const delta = rowDelta * gridCols + colDelta;
+  if (delta === 0) return rejected;
+
+  for (const card of cards) {
+    for (const cell of coveredCells(card.pos, card.size, maxSlots, gridCols, true)) grid[cell] = 0;
+  }
+  const targets = new Set(cards.flatMap((card) =>
+    coveredCells(card.pos + delta, card.size, maxSlots, gridCols, true)));
+  const displaced: { slot: number; pos: number; size: number; cells: number[] }[] = [];
+  for (let pos = 0; pos < maxSlots; pos += 1) {
+    const slot = grid[pos]!;
+    if (!(slot > 0 || slot === -2)) continue;
+    const size = sizeOf(slot);
+    const cells = coveredCells(pos, size, maxSlots, gridCols, true);
+    if (cells.some((cell) => targets.has(cell))) displaced.push({ slot, pos, size, cells });
+  }
+  // A compact card dropped on a larger one has no equal space to offer in exchange.
+  if (cards.every((card) => isCompactSize(card.size)) &&
+      displaced.some((card) => !isCompactSize(card.size))) return rejected;
+  for (const card of displaced) for (const cell of card.cells) grid[cell] = 0;
+  for (const card of cards) {
+    if (!canPlaceSlotAt(grid, card.pos + delta, card.size, maxSlots, gridCols)) return rejected;
+    placeSlotAt(grid, card.slot, card.pos + delta, card.size, gridCols);
+  }
+  displaced.sort((a, b) => b.cells.length - a.cells.length || a.pos - b.pos);
+  for (const card of displaced) {
+    const distance = (pos: number) => Math.abs(row(pos) - row(card.pos)) + Math.abs(col(pos) - col(card.pos));
+    const nearest = grid.map((_, pos) => pos).sort((a, b) => distance(a) - distance(b) || a - b);
+    const wholeCells = isCompactSize(card.size) ? [] : nearest.filter((pos) => row(pos) % 2 === 0 && col(pos) % 2 === 0);
+    const target = [card.pos - delta, ...wholeCells, ...nearest]
+      .find((pos) => canPlaceSlotAt(grid, pos, card.size, maxSlots, gridCols));
+    if (target === undefined) return rejected;
+    placeSlotAt(grid, card.slot, target, card.size, gridCols);
+  }
+  return { accepted: true, grid };
 }
 
 export function moveSelectedGridEntries(

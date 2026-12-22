@@ -64,7 +64,7 @@ inline constexpr DeviceUiLimits DEVICE_UI_PROFILES[] = {
     {"esp32-p4-86", 3, 3, 9, 9, 8, 2, 6, 8, 255, DEVICE_UI_CARD_TYPES_0, sizeof(DEVICE_UI_CARD_TYPES_0) / sizeof(DeviceCardTypeSupport), 262144, 2097152, 524288, 3, 9},
     {"esp32-p4-86-v3", 3, 3, 9, 9, 8, 2, 6, 8, 255, DEVICE_UI_CARD_TYPES_0, sizeof(DEVICE_UI_CARD_TYPES_0) / sizeof(DeviceCardTypeSupport), 262144, 2097152, 524288, 3, 9},
     {"guition-esp32-s3-4848s040", 3, 3, 9, 9, 8, 2, 2, 4, 255, DEVICE_UI_CARD_TYPES_0, sizeof(DEVICE_UI_CARD_TYPES_0) / sizeof(DeviceCardTypeSupport), 131072, 524288, 131072, 3, 9},
-    {"guition-esp32-p4-jc1060p470-v3", 5, 3, 15, 15, 14, 2, 6, 8, 255, DEVICE_UI_CARD_TYPES_0, sizeof(DEVICE_UI_CARD_TYPES_0) / sizeof(DeviceCardTypeSupport), 262144, 2097152, 524288, 3, 15},
+    {"guition-esp32-p4-jc1060p470-v3", 5, 3, 32, 32, 31, 2, 6, 8, 255, DEVICE_UI_CARD_TYPES_0, sizeof(DEVICE_UI_CARD_TYPES_0) / sizeof(DeviceCardTypeSupport), 262144, 2097152, 524288, 3, 15, 15, 2},
 };
 
 }  // namespace espcontrol
@@ -124,7 +124,7 @@ namespace espcontrol {
 inline constexpr DeviceUiLimits DEVICE_UI_LIMITS = DEVICE_UI_PROFILES[9];
 }  // namespace espcontrol
 #elif defined(ESPCONTROL_UI_PROFILE_GUITION_ESP32_P4_JC1060P470_V3)
-#define ESPCONTROL_DEVICE_UI_SLOT_COUNT 15
+#define ESPCONTROL_DEVICE_UI_SLOT_COUNT 32
 namespace espcontrol {
 inline constexpr DeviceUiLimits DEVICE_UI_LIMITS = DEVICE_UI_PROFILES[10];
 }  // namespace espcontrol

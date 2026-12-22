@@ -7,11 +7,17 @@ describe("preview logic", () => {
   const { runPreviewFeatureTests } = loadTypescriptTest("tests/web/preview_feature.test.ts");
   const { runPreviewGridTests } = loadTypescriptTest("tests/web/preview_grid.test.ts");
 
+  const { runMiniCardTests } = loadTypescriptTest("tests/web/mini_cards.test.ts");
+
   test("selects cards and constrains preview interactions", () => {
     runPreviewFeatureTests();
   });
 
   test("places, duplicates, and moves card spans", () => {
     runPreviewGridTests();
+  });
+
+  test("places, moves, resizes, and saves Mini cards", () => {
+    runMiniCardTests();
   });
 });

@@ -136,13 +136,18 @@ inline DisplayProfile display_profile_from_grid_config(const GridConfig &cfg) {
   return profile;
 }
 
-inline void configure_grid_layout(lv_obj_t *page, int num_slots, int cols) {
+inline void configure_grid_layout(lv_obj_t *page, int num_slots, int cols, int subdivision = 1) {
   if (!page) return;
   int slot_count = bounded_grid_slots(num_slots);
   int col_count = cols > 0 ? cols : 1;
   if (col_count > MAX_GRID_SLOTS) col_count = MAX_GRID_SLOTS;
   int row_count = (slot_count + col_count - 1) / col_count;
   if (row_count < 1) row_count = 1;
+  // Twice the tracks with the same gap leave every whole card the same size.
+  if (col_count * subdivision <= MAX_GRID_SLOTS && row_count * subdivision <= MAX_GRID_SLOTS) {
+    col_count *= subdivision;
+    row_count *= subdivision;
+  }
   if (row_count > MAX_GRID_SLOTS) row_count = MAX_GRID_SLOTS;
 
   static lv_coord_t col_dsc[MAX_GRID_SLOTS + 1];

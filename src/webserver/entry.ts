@@ -74,6 +74,7 @@ import { createPreviewGridPlacementFeature } from "./application/preview_grid_pl
 import { createPreviewContextMenuFeature, type PreviewContextMenuFeature } from "./application/preview_context_menu";
 import { createPreviewClipboardFeature } from "./application/preview_clipboard";
 import { createNativePageTransfersFeature, validatePageTransferCards } from "./application/native_page_transfers";
+import { gridSubdivision } from "./model/grid";
 import { pageDepth } from "./model/page_keys";
 import { panelPageDocumentDepth } from "./model/panel_config_conversion";
 import { createPreviewInteractionsFeature, type PreviewInteractionsFeature } from "./application/preview_interactions";
@@ -392,6 +393,7 @@ function composeApplicationContext(): ApplicationContext {
   const nativePanelConfig = createNativePanelConfigMigrationController({
     deviceProfile: () => layout.deviceId,
     slotCount: () => layout.numSlots,
+    firmwareSlotCount: () => layout.config.slots,
     entityName: (name) => entityState.entityName(name),
     entityNameForSlot: (name, slot) => entityState.entityNameForSlot(name, slot),
     normalizeHexColor: (value, fallback) => Model.normalizeHexColor(value, fallback),
@@ -777,6 +779,7 @@ function composeApplicationContext(): ApplicationContext {
     deviceId: layout.deviceId,
     gridCols: layout.gridCols,
     numSlots: layout.numSlots,
+    ...(gridSubdivision() > 1 ? { positions: () => layout.previewSlots } : {}),
     normalizeButtonConfig: (button) => configurationCodec.normalizeButtonConfig(button),
     parseSubpageConfig: (value) => configurationCodec.parseSubpageConfig(value),
     serializeSubpageConfig: (subpage) => configurationCodec.serializeSubpageConfig(subpage),
@@ -812,7 +815,7 @@ function composeApplicationContext(): ApplicationContext {
     const profile = core.isPortraitRotation(rotation) && layout.config.portrait
       ? layout.config.portrait
       : layout.config;
-    return profile.cols || layout.config.cols;
+    return (profile.cols || layout.config.cols) * gridSubdivision();
   };
   const backupExport = createBackupExportController({
     serializeButtonConfig: (button) => configurationCodec.serializeButtonConfig(button),

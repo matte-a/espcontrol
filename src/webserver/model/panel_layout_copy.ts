@@ -3,7 +3,7 @@ import type { CardConfig } from "../contracts/types";
 import { CARD_CONTRACT_SUBPAGE_TYPES_BY_CODE } from "../generated/card_contract";
 import { validateBackupEnvelope } from "./backup";
 import { parseRawButtonConfig } from "./card";
-import { cardSizeDefinition, serializeGridOrder, sizeFromToken, type SlotSizeMap } from "./grid";
+import { cardSizeDefinition, gridSubdivision, orderCellTokens, serializeGridOrder, sizeFromToken, type SlotSizeMap } from "./grid";
 import { decodeNativeConfigBackupPayload, decodeNativeConfigDocument } from "./native_config_backup";
 import { childPageKey, pageDepth, pageOwnerSlot, parentPageKey } from "./page_keys";
 import type { PanelConfigDocument } from "./panel_config";
@@ -55,7 +55,7 @@ export function planPanelLayoutCopy(source: PanelConfigDocument, destination: Pa
   const placePage = (path: string, sourceCards: Map<number, CardConfig>, sourceOrder: string[],
                      newSlot: (slot: number) => number, back?: { label: string; color?: string }) => {
     const positionBySlot = new Map<number, number>();
-    for (const raw of sourceOrder) {
+    for (const raw of sourceOrder.flatMap(orderCellTokens)) {
       const { token } = parseBackOrderToken(raw);
       if (!token || token === "0") continue;
       const slot = back && isBackOrderToken(token) ? -2 : Number.parseInt(token, 10);
@@ -63,7 +63,7 @@ export function planPanelLayoutCopy(source: PanelConfigDocument, destination: Pa
         blocked.push(`${path} has an invalid or duplicate saved card position.`);
         continue;
       }
-      positionBySlot.set(slot, sizeFromToken(token.at(-1) ?? ""));
+      positionBySlot.set(slot, sizeFromToken(token));
     }
     if (back && !positionBySlot.has(-2)) {
       const ordered = [...positionBySlot];
@@ -90,13 +90,16 @@ export function planPanelLayoutCopy(source: PanelConfigDocument, destination: Pa
       const mapped = slot === -2 ? -2 : newSlot(slot);
       const cell = findPlacementCell(grid, 0, size, target.cells, target.columns);
       if (cell < 0 || mapped === 0) {
-        blocked.push(`${path} → ${label} does not fit the ${target.cells}-cell screen at its saved size.`);
+        blocked.push(`${path} → ${label} does not fit the ${target.cells / gridSubdivision() ** 2}-cell screen at its saved size.`);
         continue;
       }
       placeSlotAt(grid, mapped, cell, size, target.columns);
       sizes[mapped] = size;
       const { colSpan, rowSpan } = cardSizeDefinition(size);
-      preview.cards.push(`${label} · cell ${cell + 1} · ${colSpan} × ${rowSpan}`);
+      const divided = gridSubdivision();
+      const cellNumber = Math.floor(Math.floor(cell / target.columns) / divided) * (target.columns / divided) +
+        Math.floor(cell % target.columns / divided) + 1;
+      preview.cards.push(`${label} · cell ${cellNumber} · ${colSpan} × ${rowSpan}`);
     }
     return { grid, sizes };
   };
@@ -110,7 +113,7 @@ export function planPanelLayoutCopy(source: PanelConfigDocument, destination: Pa
     document.buttons[next] = source.buttons[slot]!;
     return next;
   });
-  document.settings.button_order = serializeGridOrder(root.grid, root.sizes);
+  document.settings.button_order = serializeGridOrder(root.grid, root.sizes, target.columns);
   if (!rootCards.size) blocked.push("The backup has no home-screen cards to copy.");
 
   for (const [key, raw] of Object.entries(source.subpages)) {
@@ -133,7 +136,7 @@ export function planPanelLayoutCopy(source: PanelConfigDocument, destination: Pa
     // The child slot IDs refer to the original token order, so only replace the grid header.
     const marker = raw.indexOf("|");
     const children = marker < 0 ? "" : raw.slice(marker);
-    const order = serializeSubpageGrid(grid, sizes, parsed.backLabel, parsed.backColor).join(",");
+    const order = serializeSubpageGrid(grid, sizes, parsed.backLabel, parsed.backColor, target.columns).join(",");
     document.subpages[depth === 1 ? rootSlot : childPageKey(rootSlot, owner)] = (compact ? "~" : "") + order + children;
   }
   if ([...Object.values(document.buttons), ...Object.values(document.subpages)]

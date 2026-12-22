@@ -155,9 +155,9 @@ export function installAppTestHooksPreview(
             normalizeSubpageOrderForLayoutChange: function (this: any, order?: any, maxSlots?: any, fromCols?: any, toCols?: any) {
                 var source: any = { order: order, buttons: [{}], sizes: {}, backLabel: "Back" };
                 var parsed: any = EspControlModel.buildSubpageGrid(source, maxSlots, fromCols);
-                var previousOrder: any = EspControlModel.serializeSubpageGrid(parsed.grid, parsed.sizes, source.backLabel);
+                var previousOrder: any = EspControlModel.serializeSubpageGrid(parsed.grid, parsed.sizes, source.backLabel, undefined, fromCols);
                 normalizeGridSpansForLayout(parsed.grid, parsed.sizes, maxSlots, toCols);
-                var normalizedOrder: any = EspControlModel.serializeSubpageGrid(parsed.grid, parsed.sizes, source.backLabel);
+                var normalizedOrder: any = EspControlModel.serializeSubpageGrid(parsed.grid, parsed.sizes, source.backLabel, undefined, toCols);
                 return { changed: JSON.stringify(normalizedOrder) !== JSON.stringify(previousOrder), order: normalizedOrder };
             },
             normalizeLoadedSubpageOrderForLayout: function (this: any, order?: any, toCols?: any) {

@@ -278,7 +278,7 @@ export function createAppBackupFeature(controllers: AppBackupControllers): AppBa
         // Project the same saved layout into the portable part of the backup.
         // SSE state can still be arriving or can lag another browser's edits.
         const nativeGrid = nativeDocument ? EspControlModel.parseGridOrder(
-            nativeDocument.settings.button_order, controllers.layout.numSlots, controllers.layout.gridCols,
+            nativeDocument.settings.button_order, controllers.layout.numSlots, controllers.layout.gridCols, {}, controllers.layout.previewSlots,
         ) : undefined;
         var data: any = createBackupConfig({
             device: controllers.layout.deviceId,
@@ -435,7 +435,9 @@ export function createAppBackupFeature(controllers: AppBackupControllers): AppBa
                 };
                 for (var nativeButtonIndex: any = 0; nativeButtonIndex < controllers.layout.numSlots; nativeButtonIndex++) {
                     var nativeButtonValue: any = serializeButtonConfig(backupNormalizeButtonConfig(backupPlan.buttons[nativeButtonIndex]));
-                    if (nativeButtonValue)
+                    // Unused places beyond the ordinary slots are not saved cards.
+                    if (nativeButtonValue && (nativeButtonIndex < controllers.layout.config.slots ||
+                        nativeButtonValue !== serializeButtonConfig(backupNormalizeButtonConfig(EspControlModel.emptyCardConfig()))))
                         nativeDocument.buttons[nativeButtonIndex + 1] = nativeButtonValue;
                 }
                 for (var nativeSubpageKey in backupPlan.subpages) {
@@ -457,10 +459,12 @@ export function createAppBackupFeature(controllers: AppBackupControllers): AppBa
                         nativeDocument.settings.button_order,
                         controllers.layout.numSlots,
                         importedGridCols,
-                        {});
+                        {},
+                        controllers.layout.previewSlots);
                     nativeDocument.settings.button_order = EspControlModel.serializeGridOrder(
                         parsedButtonOrder.grid,
-                        parsedButtonOrder.sizes);
+                        parsedButtonOrder.sizes,
+                        importedGridCols);
                 }
 
                 function readLegacyText(name: string) {
@@ -476,7 +480,7 @@ export function createAppBackupFeature(controllers: AppBackupControllers): AppBa
                         rejectBackup(message);
                     }
                     return restoreLegacyLayoutDocument(nativeDocument, {
-                        slotCount: controllers.layout.numSlots,
+                        slotCount: controllers.layout.config.slots,
                         subpageEntityKeys: subpageEntityKeys(),
                         entityName: entityName,
                         entityNameForSlot: entityNameForSlot,
@@ -507,7 +511,7 @@ export function createAppBackupFeature(controllers: AppBackupControllers): AppBa
                 if (panelPageDocumentDepth(nativeDocument) > 1 &&
                     (nativeAvailability !== true || nativeController.writableNavigationDepth() < 2))
                     rejectBackup(NATIVE_BACKUP_UPDATE_REQUIRED_MESSAGE);
-                if ((nativeBackupHasInactiveRecords(nativeDocument, controllers.layout.numSlots) &&
+                if ((nativeBackupHasInactiveRecords(nativeDocument, controllers.layout.config.slots) &&
                      nativeController?.client?.preservesInactiveRecords() !== true) ||
                     (nativeAvailability === "legacy-fallback" && Object.keys(nativeDocument.settings)
                       .some(key => key !== "button_order" && key !== "button_on_color"))) {

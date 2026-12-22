@@ -52,7 +52,7 @@ inline Grid current_grid() {
   const bool portrait = rotation == 90 || rotation == 270;
   return {rotation,
           portrait ? DEVICE_UI_LIMITS.portrait_columns : DEVICE_UI_LIMITS.grid_columns,
-          portrait ? DEVICE_UI_LIMITS.portrait_slots : DEVICE_UI_LIMITS.slot_count};
+          portrait ? DEVICE_UI_LIMITS.portrait_slots : DEVICE_UI_LIMITS.grid_cells()};
 }
 
 inline void random_hex(char (&output)[DRAFT_ID_LENGTH + 1]) {
@@ -136,7 +136,10 @@ struct Layout {
         slot = slot * 10 + unsigned(token.front() - '0');
         token.remove_prefix(1);
       }
-      if (slot && slot <= cards.size()) visit(slot, position, token, cards[slot - 1]);
+      // AI layout changes move whole cards, so a cell with half-cell cards is left out.
+      const bool divided = DEVICE_UI_LIMITS.grid_subdivision > 1 &&
+          (token.find('/') != View::npos || token == "m" || (!token.empty() && token.front() == 'r'));
+      if (slot && slot <= cards.size() && !divided) visit(slot, position, token, cards[slot - 1]);
       if (comma == View::npos) break;
       remaining.remove_prefix(comma + 1);
     }

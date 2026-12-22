@@ -254,10 +254,10 @@ void retained_root_capacity() {
     assert(PageStore::stage_v1(document.data(), size, limits, 77, storage.data(), storage.size(), &store) == PageStoreStatus::OK);
     assert(store.page(0)->card_count == 32 && store.source_size() == size);
     assert(store.page(0)->runtime_card_count == limits.slot_count);
-    assert(store.field(*store.card(31), CardField::ENTITY) == "fan.dormant_32");
-    assert(store.runtime_card(31) == nullptr);
+    assert(store.field(*store.card(31), CardField::ENTITY) == (limits.slot_count < 32 ? "fan.dormant_32" : ""));
+    assert((store.runtime_card(31) == nullptr) == (limits.slot_count < 32));
     OrderResult clipped; parse_order_string("32", limits.slot_count, clipped);
-    assert(clipped.positions[0] == 0);
+    assert(clipped.positions[0] == (limits.slot_count < 32 ? 0 : 32));
     assert(std::memcmp(document.data(), store.source_document(), size) == 0);
     Arena arena; Subscriptions subscriptions;
     {

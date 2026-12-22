@@ -6,7 +6,13 @@ import {
 } from "./panel_config";
 import { createNativeConfigBackupPayload, decodeNativeConfigBackupPayload } from "./native_config_backup";
 import {
+  coveredCells,
+  gridSubdivision,
   markSpannedCells,
+  CARD_SIZE_MINI,
+  CARD_SIZE_SINGLE,
+  orderCellTokens,
+  placementOrder,
   serializeGridOrder,
   sizeFitsAt,
   sizeFromToken,
@@ -222,11 +228,9 @@ export function backupOrderUsedSlots(
   const parts = String(order || "").split(",");
   const usedSlots: BackupUsedSlot[] = [];
   const seen: Record<string, boolean> = {};
-  for (const part of parts) {
-    const token = part.trim();
+  for (const token of parts.flatMap(orderCellTokens)) {
     if (!token) continue;
-    const lastCh = token.charAt(token.length - 1);
-    const parsedSize = sizeFromToken(lastCh);
+    const parsedSize = sizeFromToken(token);
     const num = parseInt(token, 10);
     if (Number.isNaN(num) || num < 1 || num > importedCount || seen[String(num)]) continue;
     seen[String(num)] = true;
@@ -244,7 +248,7 @@ export function backupPlaceSlotAt(
   gridCols: number,
 ): void {
   grid[pos] = slot;
-  if (size > 1) {
+  if (size > 1 || gridSubdivision() > 1) {
     markSpannedCells(grid, pos, size, maxSlots, gridCols);
   }
 }
@@ -254,6 +258,7 @@ export function planBackupButtonLayout(
   buttonOrder: string | null | undefined,
   targetSlots: number,
   gridCols: number,
+  positions: number = targetSlots,
 ): BackupButtonLayoutPlan {
   const importedCount = sourceButtons.length;
   const buttons: CardConfig[] = [];
@@ -261,7 +266,13 @@ export function planBackupButtonLayout(
   const slotMap: Record<string, number> = {};
   let orderStr = "";
 
-  if (importedCount !== targetSlots) {
+  // Mini-card panels hold more cards than cells. A layout whose saved cells all
+  // exist here keeps its positions, whatever card capacity it was exported with.
+  const cells = positions / (gridSubdivision() * gridSubdivision());
+  const keepsPositions = importedCount === targetSlots ||
+    (gridSubdivision() > 1 && importedCount < targetSlots &&
+      String(buttonOrder || "").split(",").length <= cells);
+  if (!keepsPositions) {
     const orderInfo = backupOrderUsedSlots(buttonOrder, importedCount);
     const usedSlots = orderInfo.usedSlots;
     const seen = orderInfo.seen;
@@ -274,7 +285,7 @@ export function planBackupButtonLayout(
       }
     }
 
-    const limit = Math.min(usedSlots.length, targetSlots);
+    const limit = Math.min(usedSlots.length, targetSlots, positions);
     for (let u = 0; u < limit; u += 1) {
       const newSlot = u + 1;
       const used = usedSlots[u];
@@ -287,20 +298,33 @@ export function planBackupButtonLayout(
       buttons.push(emptyCardConfig());
     }
 
-    const newGrid = Array<number>(targetSlots).fill(0);
+    const newGrid = Array<number>(positions).fill(0);
     let pos = 0;
-    for (let p = 0; p < limit && pos < targetSlots; p += 1) {
+    for (let p = 0; p < limit && pos < positions; p += 1) {
       const newSlot = p + 1;
       let targetSize = importedSizes[String(newSlot)] || 1;
-      if (!sizeFitsAt(pos, targetSize, targetSlots, gridCols)) {
+      if (gridSubdivision() > 1) {
+        const free = (at: number, size: number) => sizeFitsAt(at, size, positions, gridCols) &&
+          coveredCells(at, size, positions, gridCols, true).every((cell) => newGrid[cell] === 0);
+        let next: number | undefined;
+        for (const size of [targetSize, CARD_SIZE_SINGLE, CARD_SIZE_MINI]) {
+          targetSize = size;
+          next = placementOrder(0, size, positions, gridCols).find((at) => free(at, size));
+          if (next !== undefined) break;
+        }
+        if (next === undefined) break;
+        pos = next;
+        if (targetSize === CARD_SIZE_SINGLE) delete importedSizes[String(newSlot)];
+        else importedSizes[String(newSlot)] = targetSize;
+      } else if (!sizeFitsAt(pos, targetSize, targetSlots, gridCols)) {
         targetSize = 1;
         delete importedSizes[String(newSlot)];
       }
-      backupPlaceSlotAt(newGrid, newSlot, pos, targetSize, targetSlots, gridCols);
+      backupPlaceSlotAt(newGrid, newSlot, pos, targetSize, positions, gridCols);
       pos += 1;
-      while (pos < targetSlots && newGrid[pos] === -1) pos += 1;
+      while (pos < positions && newGrid[pos] === -1) pos += 1;
     }
-    orderStr = serializeGridOrder(newGrid, importedSizes);
+    orderStr = serializeGridOrder(newGrid, importedSizes, gridCols);
   } else {
     for (let i = 0; i < targetSlots; i += 1) {
       buttons.push(cloneCardConfig(i < importedCount ? sourceButtons[i] : emptyCardConfig()));

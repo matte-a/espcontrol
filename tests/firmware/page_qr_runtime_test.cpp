@@ -80,9 +80,9 @@ struct Encoder final : PageQrEncoder {
 struct Frames final : PageQrFrames {
   size_t count{0}, waits{0}, assigns{0}, resets{0};
   bool fail{false}, held{false}, reject{false};
-  std::array<const PageQrMatrix*, 20> sources{};
-  std::array<PageQrMatrix, 20> previous{};
-  std::array<bool, 20> shown{};
+  std::array<const PageQrMatrix*, 32> sources{};
+  std::array<PageQrMatrix, 32> previous{};
+  std::array<bool, 32> shown{};
   std::function<void()> fence_hook, reset_hook, assign_hook;
   bool initialize(size_t slots) override {
     if (fail) return false;

@@ -95,7 +95,7 @@ export function createCoreFeature(
         r.setProperty("--grid-right", scaledCqw(grid.right, scale));
         r.setProperty("--grid-bottom", scaledCqw(grid.bottom, scale));
         r.setProperty("--grid-gap", scaledCqw(grid.gap, scale));
-        const columns = applicationLayout.gridCols;
+        const columns = applicationLayout.gridCols / EspControlModel.gridSubdivision();
         const horizontalSpacing = Number(grid.left) + Number(grid.right) + (columns - 1) * Number(grid.gap);
         r.setProperty("--grid-column-fraction", String((1 - horizontalSpacing * scale / 100) / columns));
         r.setProperty("--btn-r", scaledCqw(btn.radius * curveScale, scale));
@@ -130,10 +130,11 @@ export function createCoreFeature(
         r.setProperty("--subpage-fs", scaledCqw(subpageBadge.fontSize, scale));
     }
     function normalizeGridSpansForLayout(this: any, grid?: any, sizes?: any, maxSlots?: any, gridCols?: any, onChanged?: any, maxCardId: number = maxSlots) {
-        var previousOrder: any = EspControlModel.serializeGridOrder(grid, sizes || {});
+        var previousOrder: any = EspControlModel.serializeGridOrder(grid, sizes || {}, gridCols);
         EspControlModel.clearSpans(grid, maxSlots);
+        EspControlModel.reflowGridColumns(grid, gridCols);
         EspControlModel.applySpans(grid, sizes || {}, maxSlots, gridCols, maxCardId);
-        var normalizedOrder: any = EspControlModel.serializeGridOrder(grid, sizes || {});
+        var normalizedOrder: any = EspControlModel.serializeGridOrder(grid, sizes || {}, gridCols);
         if (normalizedOrder !== previousOrder && typeof onChanged === "function")
             onChanged(normalizedOrder);
         return normalizedOrder;
@@ -142,9 +143,15 @@ export function createCoreFeature(
         var layout: any = activeLayout();
         var screen: any = layout.screen || applicationLayout.config.screen;
         var scale: any = previewLayoutScale();
-        applicationLayout.previewSlots = layout.slots || applicationLayout.totalSlots;
-        applicationLayout.gridCols = layout.cols || applicationLayout.config.cols;
-        applicationLayout.gridRows = layout.rows || Math.ceil(applicationLayout.previewSlots / applicationLayout.gridCols);
+        const subdivision = EspControlModel.gridSubdivision();
+        const dividedGrids: { grid: number[]; sizes: any }[] = subdivision === 1 ? [] :
+            [state, ...Object.values(state.subpages)].filter((page: any) => page?.grid?.length) as any;
+        for (const { grid } of dividedGrids)
+            EspControlModel.setGridColumns(grid, EspControlModel.gridColumns(grid, applicationLayout.gridCols));
+        applicationLayout.previewSlots = subdivision === 1 ? layout.slots || applicationLayout.totalSlots
+            : (layout.slots || applicationLayout.config.slots) * subdivision * subdivision;
+        applicationLayout.gridCols = (layout.cols || applicationLayout.config.cols) * subdivision;
+        applicationLayout.gridRows = layout.rows ? layout.rows * subdivision : Math.ceil(applicationLayout.previewSlots / applicationLayout.gridCols);
         var r: any = document.documentElement.style;
         r.setProperty("--screen-w", screen.width || applicationLayout.config.screen.width);
         r.setProperty("--screen-aspect", screen.aspect || applicationLayout.config.screen.aspect);
@@ -154,6 +161,13 @@ export function createCoreFeature(
         var largeSensorUnitOffsetPercent: any = typeof applicationLayout.config.largeSensorUnitOffsetPercent === "number"
             ? applicationLayout.config.largeSensorUnitOffsetPercent : -10;
         r.setProperty("--large-sensor-unit-offset-y", "calc(var(--sensor-value-large) * " + (largeSensorUnitOffsetPercent / 100) + ")");
+        // Even while a new order is pending, positions must match the new columns.
+        if (preservePendingGrid || !runtime.orderReceived) {
+            for (const page of dividedGrids) {
+                if (EspControlModel.gridColumns(page.grid, applicationLayout.gridCols) !== applicationLayout.gridCols)
+                    normalizeGridSpansForLayout(page.grid, page.sizes, applicationLayout.previewSlots, applicationLayout.gridCols);
+            }
+        }
         if (!preservePendingGrid && state.grid && state.grid.length) {
             normalizeGridSpansForLayout(state.grid, state.sizes, applicationLayout.previewSlots, applicationLayout.gridCols, function (this: any, normalizedOrder?: any) {
                 if (runtime.orderReceived && !runtime.nativeLayoutActive)

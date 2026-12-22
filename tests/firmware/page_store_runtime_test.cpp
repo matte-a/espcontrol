@@ -295,7 +295,7 @@ void write_admission_preserves_boot_and_inactive_source() {
       assert(runtime.active().source_size()==source_size&&std::memcmp(runtime.active().source_document(),source,source_size)==0);
       assert(runtime.active().page(1)->card_count==limits.cards_per_subpage+1);
       assert(runtime.active().page(1)->runtime_card_count ==
-        (inactive || !overfull_order ? 0 : limits.cards_per_subpage));
+        (inactive || !overfull_order ? 0 : limits.grid_cells() - 1));
     }
     assert(backing.allocations.empty()&&arena.memory().reserved_bytes==0&&arena.memory().accounting_errors==0);
   }

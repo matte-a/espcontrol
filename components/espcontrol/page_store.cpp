@@ -188,11 +188,21 @@ class PageStoreBuilder {
         // hidden: the actual order may place that row in any visible cell.
         store_.memory_.arena_bytes = offset_;
         SubpageOrder order;
-        parse_subpage_order(std::string(store_.string(page.order)), limits.slot_count, page.card_count, order);
-        for (size_t position = 0; position < limits.slot_count; ++position) {
+        const size_t cells = limits.grid_cells();
+        const std::string text(store_.string(page.order));
+        if (limits.grid_subdivision > 1) {
+          FreeOrder free;
+          parse_free_order(text, cells, std::min<int>(page.card_count, MAX_GRID_SLOTS), true, free);
+          for (int index = 0; index < free.count; ++index)
+            if (free.cards[index].slot > 0) page.runtime_card_mask |= uint32_t{1} << (free.cards[index].slot - 1);
+          page.runtime_card_count = __builtin_popcount(page.runtime_card_mask);
+          return;
+        }
+        parse_subpage_order(text, cells, page.card_count, order);
+        for (size_t position = 0; position < cells; ++position) {
           const int slot = order.positions[position];
           const size_t cell = order.has_back_token ? position : position + 1;
-          if (cell < limits.slot_count && slot > 0 && slot <= 32)
+          if (cell < cells && slot > 0 && slot <= 32)
             page.runtime_card_mask |= uint32_t{1} << (slot - 1);
         }
       }

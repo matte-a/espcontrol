@@ -1,7 +1,7 @@
 import type { CardConfig } from "../contracts/types";
 import { cloneCardConfig } from "./card";
 import { decodeConfigField, encodeConfigField } from "./config_primitives";
-import { applySpans, sizeFromToken, sizeToken, type SlotSizeMap } from "./grid";
+import { applySpans, CARD_SIZE_MINI, gridColumns, gridSubdivision, sizeColSpan, sizeRowSpan, setGridColumns, orderCellTokens, orderPositionTokens, positionTokensToOrder, sizeFromToken, sizeToken, type SlotSizeMap } from "./grid";
 
 export interface BackOrderToken {
   token: string;
@@ -38,7 +38,7 @@ export interface SubpageGridSource {
   backColor?: string;
 }
 
-const BACK_TOKENS = new Set(["B", "Bd", "Bw", "Bb", "Bt", "Bx"]);
+const BACK_TOKEN = /^B([dwbtxum]|r\d{1,2}c\d{1,2})?$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -50,7 +50,12 @@ function stringField(record: Record<string, unknown>, key: string, fallback = ""
 }
 
 export function isBackOrderToken(token: string | null | undefined): boolean {
-  return BACK_TOKENS.has(String(token || ""));
+  return BACK_TOKEN.test(String(token || ""));
+}
+
+/** Whether a saved page places Back itself, alone or in part of a cell. */
+export function orderPlacesBack(order: readonly (string | null | undefined)[]): boolean {
+  return order.some((cell) => orderCellTokens(cell).some((item) => isBackOrderToken(parseBackOrderToken(item).token)));
 }
 
 function normalizeBackColor(value: unknown): string {
@@ -65,7 +70,7 @@ export function parseBackOrderToken(value: string | null | undefined): BackOrder
   const separator = eq >= 0 ? raw.indexOf(":", eq + 1) : -1;
   const label = eq >= 0 ? decodeConfigField(raw.substring(eq + 1, separator < 0 ? undefined : separator)) : "Back";
   const color = separator >= 0 ? normalizeBackColor(raw.substring(separator + 1)) : "";
-  if (!BACK_TOKENS.has(token)) {
+  if (!BACK_TOKEN.test(token)) {
     return { token: raw, label: "Back" };
   }
   return { token, label: label || "Back", ...(color ? { color } : {}) };
@@ -77,13 +82,15 @@ export function backOrderToken(baseToken: string, label: string | null | undefin
   const hex = normalizeBackColor(color);
   // An empty label keeps the firmware's translated Back text when a colour is set.
   if (text === "Back") return hex ? token + "=:" + hex : token;
-  return token + "=" + encodeConfigField(text) + (hex ? ":" + hex : "");
+  let encoded = encodeConfigField(text);
+  if (/^B[mr]/.test(token)) encoded = encoded.replace(/\//g, "%2F"); // "/" separates the quarters of a cell.
+  return token + "=" + encoded + (hex ? ":" + hex : "");
 }
 
 export function backLabelFromOrder(order: readonly string[] | null | undefined): string {
-  for (const item of order || []) {
+  for (const item of (order || []).flatMap(orderCellTokens)) {
     const parsed = parseBackOrderToken(item);
-    if (BACK_TOKENS.has(parsed.token)) {
+    if (BACK_TOKEN.test(parsed.token)) {
       return parsed.label || "Back";
     }
   }
@@ -97,11 +104,12 @@ export function parseSubpageOrder(orderStr: string | null | undefined): ParsedSu
   if (orderStr) {
     const parts = orderStr.split(",");
     for (const part of parts) {
-      const parsed = parseBackOrderToken(part);
-      order.push(parsed.token);
-      if (BACK_TOKENS.has(parsed.token)) {
-        backLabel = parsed.label || "Back";
-        backColor = parsed.color || "";
+      const cell = orderCellTokens(part).map(parseBackOrderToken);
+      order.push(cell.map((parsed) => parsed.token).join("/"));
+      const back = cell.find((parsed) => BACK_TOKEN.test(parsed.token));
+      if (back) {
+        backLabel = back.label || "Back";
+        backColor = back.color || "";
       }
     }
   }
@@ -115,12 +123,9 @@ export function subpageOrderForSerialize(
 ): string[] {
   const out: string[] = [];
   for (const item of order || []) {
-    const parsed = parseBackOrderToken(item);
-    if (BACK_TOKENS.has(parsed.token)) {
-      out.push(backOrderToken(parsed.token, backLabel || parsed.label || "Back", backColor ?? parsed.color));
-    } else {
-      out.push(parsed.token);
-    }
+    out.push(orderCellTokens(item).map(parseBackOrderToken).map((parsed) => BACK_TOKEN.test(parsed.token)
+      ? backOrderToken(parsed.token, backLabel || parsed.label || "Back", backColor ?? parsed.color)
+      : parsed.token).join("/"));
   }
   return out;
 }
@@ -196,7 +201,7 @@ export function structuredSubpageFromParsed(
   const backColor = normalizeBackColor(subpage?.backColor ?? parseSubpageOrder((subpage?.order || []).join(",")).backColor);
   return {
     ...(backColor ? { back_color: backColor } : {}),
-    order: (subpage?.order || []).map((item) => parseBackOrderToken(item).token),
+    order: (subpage?.order || []).map((cell) => orderCellTokens(cell).map((item) => parseBackOrderToken(item).token).join("/")),
     back_label: subpage?.backLabel || backLabelFromOrder(subpage?.order) || "Back",
     buttons: (subpage?.buttons || []).map((button) => cloneCardConfig(button)),
   };
@@ -331,24 +336,26 @@ export function buildSubpageGrid(
   gridCols: number,
 ): { grid: number[]; sizes: SlotSizeMap } {
   const grid = Array<number>(maxSlots).fill(0);
+  setGridColumns(grid, gridCols);
   const sizes: SlotSizeMap = { ...(subpage.sizes || {}) };
-  const order = subpage.order || [];
+  const savedOrder = subpage.order || [];
+  // Old pages without a Back token reserve the first cell for it.
+  const implicitBack = !orderPlacesBack(savedOrder);
+  const order = orderPositionTokens(implicitBack ? ["", ...savedOrder] : savedOrder, maxSlots, gridCols);
   const buttonCount = (subpage.buttons || []).length;
-  if (order.length > 0) {
-    const hasBack = order.some((item) => isBackOrderToken(parseBackOrderToken(item).token));
-    if (hasBack) {
+  if (savedOrder.length > 0) {
+    if (!implicitBack) {
       for (let i = 0; i < order.length && i < maxSlots; i += 1) {
         const token = parseBackOrderToken(order[i]).token;
         if (!token) continue;
         if (isBackOrderToken(token)) {
           grid[i] = -2;
-          const backSize = sizeFromToken(token.charAt(1));
+          const backSize = sizeFromToken(token);
           if (backSize > 1) sizes[String(-2)] = backSize;
           else delete sizes[String(-2)];
           continue;
         }
-        const last = token.charAt(token.length - 1);
-        const parsedSize = sizeFromToken(last);
+        const parsedSize = sizeFromToken(token);
         const slot = parseInt(token, 10);
         if (slot >= 1 && slot <= buttonCount && !Number.isNaN(slot)) {
           grid[i] = slot;
@@ -358,14 +365,13 @@ export function buildSubpageGrid(
     } else {
       grid[0] = -2;
       delete sizes[String(-2)];
-      for (let i = 0; i < order.length && i + 1 < maxSlots; i += 1) {
+      for (let i = 1; i < order.length; i += 1) {
         const token = parseBackOrderToken(order[i]).token;
         if (!token) continue;
-        const last = token.charAt(token.length - 1);
-        const parsedSize = sizeFromToken(last);
+        const parsedSize = sizeFromToken(token);
         const slot = parseInt(token, 10);
         if (slot >= 1 && slot <= buttonCount && !Number.isNaN(slot)) {
-          grid[i + 1] = slot;
+          grid[i] = slot;
           if (parsedSize > 1) sizes[String(slot)] = parsedSize;
         }
       }
@@ -381,28 +387,24 @@ export function buildSubpageGrid(
 export function serializeSubpageGrid(
   grid: readonly number[],
   sizes: SlotSizeMap,
-  backLabel?: string | null,
-  backColor?: string | null,
+  backLabel: string | null | undefined,
+  backColor: string | null | undefined,
+  gridCols: number,
 ): string[] {
-  let last = -1;
-  for (let i = grid.length - 1; i >= 0; i -= 1) {
-    const slot = grid[i] ?? 0;
-    if (slot > 0 || slot === -2) {
-      last = i;
-      break;
-    }
-  }
-  if (last < 0) return [];
   const order: string[] = [];
-  for (let i = 0; i <= last; i += 1) {
-    const slot = grid[i] ?? 0;
+  const columns = gridColumns(grid, gridCols);
+  for (const [pos, slot] of grid.entries()) {
     if (slot === -2) {
-      order.push(backOrderToken("B" + sizeToken(sizes[String(-2)]), backLabel || "Back", backColor));
+      const size = sizes[String(-2)];
+      // Inside a cell Back always states its size, so a "/" in an old label is never misread.
+      const inside = gridSubdivision() > 1 && !!(pos % columns % 2 || Math.floor(pos / columns) % 2);
+      const suffix = inside && size !== CARD_SIZE_MINI ? `r${sizeRowSpan(size)}c${sizeColSpan(size)}` : sizeToken(size);
+      order.push(backOrderToken("B" + suffix, backLabel || "Back", backColor));
     } else if (slot <= 0) {
       order.push("");
     } else {
       order.push(String(slot) + sizeToken(sizes[String(slot)]));
     }
   }
-  return order;
+  return positionTokensToOrder(order, columns);
 }

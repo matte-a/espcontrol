@@ -324,6 +324,19 @@ def replace_package_block(text: str, device: dict) -> str:
     return next_text
 
 
+def button_slot_lines(device: dict, indent: str) -> list[str]:
+    lines = [f"{indent}  BTN_SLOT({num})," for num in range(1, device["slots"] + 1)]
+    # Cards beyond the whole cells are Mini cards. They live only in the panel
+    # document, so they have a widget but no legacy text entity.
+    lines.extend(
+        f"{indent}  {{ nullptr, button_{num}, button_{num}_icon_label, button_{num}_text_label, "
+        f"button_{num}_sensor_container, button_{num}_sensor_label, button_{num}_unit_label, "
+        f"button_{num}_subpage_label }},"
+        for num in range(device["slots"] + 1, device["card_capacity"] + 1)
+    )
+    return lines
+
+
 def button_slot_macro() -> str:
     return (
         "#define BTN_SLOT(n) { button_##n##_config, button_##n, button_##n##_icon_label, "
@@ -512,8 +525,7 @@ def native_scene_block(device: dict) -> str:
         f"            {button_slot_macro()}",
         "            BtnSlot slots[] = {",
     ]
-    for num in range(1, device["slots"] + 1):
-        lines.append(f"              BTN_SLOT({num}),")
+    lines.extend(button_slot_lines(device, " " * 12))
     lines.extend(
         [
             "            };",
@@ -545,8 +557,7 @@ def refresh_block(device: dict, marker: str = "REFRESH GRID") -> str:
         f"          {button_slot_macro()}",
         "          BtnSlot slots[] = {",
     ]
-    for num in range(1, device["slots"] + 1):
-        lines.append(f"            BTN_SLOT({num}),")
+    lines.extend(button_slot_lines(device, " " * 10))
     lines.extend(
         [
             "          };",

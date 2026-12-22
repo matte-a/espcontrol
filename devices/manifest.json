@@ -1813,7 +1813,8 @@
           "right": 1,
           "fontSize": 1.6
         },
-        "continuousCorners": true
+        "continuousCorners": true,
+        "gridSubdivision": 2
       },
       "firmware": {
         "build": {

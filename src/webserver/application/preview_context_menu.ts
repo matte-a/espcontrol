@@ -13,7 +13,11 @@ import {
     CARD_SIZE_MAX_TALL,
     CARD_SIZE_MAX_WIDE,
     CARD_SIZE_PORTRAIT_LARGE,
+    CARD_SIZE_MINI,
+    freeCardSize,
+    isFreeCardSize,
     CARD_SIZE_SINGLE,
+    gridSubdivision,
     CARD_SIZE_TALL,
     CARD_SIZE_ULTRA_WIDE,
     CARD_SIZE_WIDE,
@@ -310,6 +314,8 @@ export function createPreviewContextMenuFeature(dependencies: PreviewContextMenu
         var options: any = [
             { size: CARD_SIZE_SINGLE, label: "Single (1x1)" },
         ];
+        if (gridSubdivision() > 1)
+            options.unshift({ size: CARD_SIZE_MINI, label: "Mini (½x½)" });
         function fitsScreen(size: number) {
             return sizeColSpan(size) <= dependencies.layout.gridCols &&
                 sizeRowSpan(size) <= dependencies.layout.gridRows;
@@ -559,8 +565,18 @@ export function createPreviewContextMenuFeature(dependencies: PreviewContextMenu
             const gap = parseFloat(window.getComputedStyle(card.parentElement!).gap) || 0;
             const cellWidth = (rect.width - (sizeColSpan(currentSize) - 1) * gap) / sizeColSpan(currentSize);
             const cellHeight = (rect.height - (sizeRowSpan(currentSize) - 1) * gap) / sizeRowSpan(currentSize);
-            return cardSizeMenuOptions(slot === -2 ? null : c.buttons[slot - 1])
-                .filter((option: { size: number }) => slot !== -2 || [CARD_SIZE_SINGLE, CARD_SIZE_TALL, CARD_SIZE_EXTRA_TALL, CARD_SIZE_WIDE, CARD_SIZE_EXTRA_WIDE, CARD_SIZE_ULTRA_WIDE, CARD_SIZE_LARGE].includes(option.size))
+            const button = slot === -2 ? null : c.buttons[slot - 1];
+            const options = cardSizeMenuOptions(button);
+            if (gridSubdivision() > 1) {
+                for (let rows = 1; rows <= dependencies.layout.gridRows; rows++) {
+                    for (let cols = 1; cols <= dependencies.layout.gridCols; cols++) {
+                        const size = freeCardSize(rows, cols);
+                        if (isFreeCardSize(size) && normalizeCardSizeForConfig(button, size) === size) options.push({ size, label: "" });
+                    }
+                }
+            }
+            return options
+                .filter((option: { size: number }) => slot !== -2 || isFreeCardSize(option.size) || [CARD_SIZE_MINI, CARD_SIZE_SINGLE, CARD_SIZE_TALL, CARD_SIZE_EXTRA_TALL, CARD_SIZE_WIDE, CARD_SIZE_EXTRA_WIDE, CARD_SIZE_ULTRA_WIDE, CARD_SIZE_LARGE].includes(option.size))
                 .filter((option: { size: number }) => resizeGridSlot(c.grid, c.sizes, slot, pos, option.size, c.maxSlots, dependencies.layout.gridCols, !c.isSub).accepted)
                 .map((option: { size: number }) => resizeTargetDimensions(option.size, cellWidth, cellHeight, gap));
         },

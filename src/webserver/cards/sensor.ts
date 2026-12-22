@@ -2,7 +2,7 @@ import { subpageSensorPrecision } from "../application/config_subpage_options";
 import { configOptionEnabled, setConfigOption, setConfigOptionValue } from "../model/config_primitives";
 import type { CardConfig } from "../contracts/types";
 import { state } from "../state/app_instance";
-import { CARD_SIZE_SINGLE, sizeColSpan } from "../model/grid";
+import { CARD_SIZE_SINGLE, cardSizeDefinition } from "../model/grid";
 import {
     cardContractAllowInSubpage,
     cardContractCard,
@@ -385,7 +385,7 @@ export function registerSensorCardTypes(
                 };
             }
             if (b.precision === "time") {
-                var timeValue: any = sizeColSpan((helpers && helpers.cardSize) || CARD_SIZE_SINGLE) > 1
+                var timeValue: any = cardSizeDefinition((helpers && helpers.cardSize) || CARD_SIZE_SINGLE).colSpan > 1
                     ? "1h 30m"
                     : "1h";
                 return {

@@ -49,12 +49,13 @@ Bytes document(const DeviceUiLimits &limits,bool maximum=false,size_t child_over
   Bytes bytes(40*1024); PanelConfigWriter writer(bytes.data(),bytes.size());
   assert(writer.begin()==PanelConfigStatus::OK);
   assert(writer.append_device_profile(reinterpret_cast<const uint8_t *>(limits.device_profile),std::strlen(limits.device_profile))==PanelConfigStatus::OK);
-  const size_t roots=maximum?limits.slot_count:1;
+  // The largest saved document is reached before thirty-two full folders.
+  const size_t roots=maximum?std::min<size_t>(limits.slot_count,20):1;
   for(size_t slot=1;slot<=roots;++slot) {
     const std::string folder=";Room;Home;Auto;indicator;;subpage;;";
     assert(writer.append_button(slot,reinterpret_cast<const uint8_t *>(folder.data()),folder.size())==PanelConfigStatus::OK);
     std::string children="~B=Parent%3A%20Home:FF8C00";
-    const size_t child_count=child_override?child_override:maximum?limits.cards_per_subpage:1;
+    const size_t child_count=child_override?child_override:maximum?std::min<size_t>(limits.cards_per_subpage,19):1;
     for(size_t child=1;child<=child_count;++child)children+=","+std::to_string(child);
     for(size_t child=1;child<=child_count;++child)
       children+="|S,sensor.room_"+std::to_string(slot)+"_"+std::to_string(child)+",Temp%20%C2%B0C,Auto,Auto,,%C2%B0C,1,";
@@ -176,6 +177,7 @@ std::unique_ptr<PageRuntimeResources> renderer(const DeviceUiLimits& limits,Aren
     case 9:return std::make_unique<PageRendererRuntime<9>>(limits,arena,port);
     case 15:return std::make_unique<PageRendererRuntime<15>>(limits,arena,port);
     case 20:return std::make_unique<PageRendererRuntime<20>>(limits,arena,port);
+    case 32:return std::make_unique<PageRendererRuntime<32>>(limits,arena,port);
     default:assert(false);return {};
   }
 }
@@ -272,7 +274,7 @@ void profiles_and_cas() {
     const Bytes max_v2(converted.data(),converted.data()+converted.size());
     assert(status(f.put(max_v2,"2","\"v2-2\""))==204);
     assert(records(f.get().response)==records(maximum));
-    assert(f.runtime.active().page(0)->runtime_card_count==limits.slot_count&&!f.runtime.active().runtime_card(31));
+    assert(f.runtime.active().page(0)->runtime_card_count==limits.slot_count&&!f.runtime.active().runtime_card(31)==(limits.slot_count<32));
   }
   assert(allocations.empty());
 }

@@ -1,3 +1,4 @@
+import { PANEL_CONFIG_MAX_SLOT_COUNT } from "../model/panel_config";
 import type { DeviceApi } from "../api/device_api";
 import type { NativePanelConfigController } from "../controllers/native_panel_config_controller";
 import type { ReconnectController } from "../features/reconnect";
@@ -270,14 +271,17 @@ export function createApplicationLayoutState(
   deviceId: string,
   config: DeviceConfig,
 ): ApplicationLayoutState {
+  // Mini cards let a page hold more cards than it has cells.
+  const divided = config.gridSubdivision === 2;
+  const capacity = divided ? PANEL_CONFIG_MAX_SLOT_COUNT : config.slots;
   return {
     deviceId,
     config,
-    numSlots: config.slots,
-    totalSlots: config.slots,
-    previewSlots: config.slots,
-    gridCols: config.cols,
-    gridRows: config.rows,
+    numSlots: capacity,
+    totalSlots: capacity,
+    previewSlots: config.slots * (divided ? 4 : 1),
+    gridCols: config.cols * (divided ? 2 : 1),
+    gridRows: config.rows * (divided ? 2 : 1),
   };
 }
 

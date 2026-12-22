@@ -869,6 +869,12 @@ class PageBasicLvglPort final:public PageRendererPort {
             d.kind == BasicCardKind::TIMER ||
             (d.kind == BasicCardKind::MEDIA_CONTROL && d.media.volume_number)) {
           view.off = view.on = "";
+          if (geometry_.subdivision > 1) {
+            const auto fallback = d.kind == BasicCardKind::TIMER           ? std::string_view("Timer")
+                                  : d.kind == BasicCardKind::MEDIA_CONTROL ? std::string_view("Volume High")
+                                                                           : std::string_view("Clock");
+            view.mini = actions_.icon(actions_.owner, d.icon.empty() || d.icon == "Auto" ? fallback : d.icon, {});
+          }
           continue;
         }
         if (media_text(d.kind)) {
@@ -1023,6 +1029,11 @@ class PageBasicLvglPort final:public PageRendererPort {
                               : (font ? font->line_height : 0);
         lv_obj_set_style_pad_right(w.label, s.label_layout.right + inset + 2, LV_PART_MAIN);
       }
+      if (geometry_.subdivision > 1) {
+        // A Mini card's icon fills its padding, so the chevron sits nearer the corner.
+        const int shift = cell.compact ? lv_obj_get_style_pad_right(w.button, LV_PART_MAIN) * 5 / 8 : 0;
+        lv_obj_align(w.subpage_chevron, LV_ALIGN_BOTTOM_RIGHT, shift, shift);
+      }
     }
     if (s.definition && s.definition->definition.kind == BasicCardKind::TEXT) {
       lv_label_set_long_mode(w.label, LV_LABEL_LONG_WRAP);
@@ -1058,7 +1069,7 @@ class PageBasicLvglPort final:public PageRendererPort {
     else
       lv_obj_clear_state(w.button, LV_STATE_USER_1);
     if (s.definition && s.definition->definition.kind == BasicCardKind::WIFI_QR &&
-        s.definition->definition.qr_tile)
+        s.definition->definition.qr_tile && !cell.compact)
       lv_obj_add_state(w.button, LV_STATE_USER_2);
     else
       lv_obj_clear_state(w.button, LV_STATE_USER_2);
@@ -1107,7 +1118,8 @@ class PageBasicLvglPort final:public PageRendererPort {
     }
     auto *text=static_cast<char *>(active_.arena)+active_.cards*sizeof(Prepared)+index*active_.stride;
     s.label=text;s.unit=text+active_.label_capacity;s.number=s.unit+active_.unit_capacity;
-    lv_obj_set_grid_cell(w.button,LV_GRID_ALIGN_STRETCH,cell.column,cell.column_span,LV_GRID_ALIGN_STRETCH,cell.row,cell.row_span);
+    lv_obj_set_grid_cell(w.button,LV_GRID_ALIGN_STRETCH,cell.track_column,cell.track_columns,
+                         LV_GRID_ALIGN_STRETCH,cell.track_row,cell.track_rows);
     espcontrol::lvgl_flags::set<LV_OBJ_FLAG_HIDDEN>(w.button, false);
     const bool clickable =
         cell.back ||
@@ -1210,6 +1222,7 @@ class PageBasicLvglPort final:public PageRendererPort {
     auto &s=shells_[index];const auto &w=widgets_[index];
     BasicCardState value;BasicCardDefinition definition;
     const char *glyph="\xF3\xB0\x85\x81"; // MDI arrow-left, U+F0141
+    const bool mini=s.cell.compact;
     bool number=false,checked=false;
     if(s.cell.back){value.label=s.back.custom_label.empty()?theme_.back_label:s.back.custom_label;definition.custom_off=s.back.custom_color;definition.off_color=s.back.background_color;}
     else {
@@ -1294,6 +1307,10 @@ class PageBasicLvglPort final:public PageRendererPort {
                     ? (value.climate_icon_on ? s.definition->on : s.definition->off)
                 : state_icon && value.on ? s.definition->on
                                          : s.definition->off;
+      if (mini && !glyph[0] && s.definition->mini &&
+          (definition.kind == BasicCardKind::CLOCK || definition.kind == BasicCardKind::CALENDAR ||
+           definition.kind == BasicCardKind::TIMER || definition.kind == BasicCardKind::MEDIA_CONTROL))
+        glyph = s.definition->mini;
     }
     const bool disabled = definition.kind == BasicCardKind::ACCESS &&
                           definition.access.kind == BasicAccessKind::GATE && !value.access.enabled;
@@ -1312,7 +1329,7 @@ class PageBasicLvglPort final:public PageRendererPort {
       else
         espcontrol::lvgl_flags::set<LV_OBJ_FLAG_CLICKABLE>(w.button, true);
     }
-    const bool now_playing = media_text(definition.kind);
+    const bool now_playing = media_text(definition.kind) && !mini;
     if (definition.kind == BasicCardKind::MEDIA_CONTROL && definition.media.volume_number) {
       volume_feedback(s, value);
       lv_obj_align(w.sensor_container, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -1322,7 +1339,7 @@ class PageBasicLvglPort final:public PageRendererPort {
         ((percent_value && !definition.hide_sublabel) || definition.kind == BasicCardKind::NUMBER_SLIDER ||
          definition.kind == BasicCardKind::LIGHT_TEMPERATURE);
     const auto supporting_text = value.supporting_text();
-    const bool numeric_sublabel = number && value.numeric && !supporting_text.empty() &&
+    const bool numeric_sublabel = !mini && number && value.numeric && !supporting_text.empty() &&
                                   uses_numeric_sublabel(definition);
     const bool text_reading = !supporting_text.empty() && !numeric_sublabel;
     if(definition.kind==BasicCardKind::MEDIA_POSITION||(now_playing&&definition.media.progress))position_feedback(s,value);
@@ -1364,7 +1381,7 @@ class PageBasicLvglPort final:public PageRendererPort {
     const bool weather_reading = definition.kind == BasicCardKind::WEATHER && value.numeric;
     const auto* sublabel_font = theme_.forecast_small_font ? theme_.forecast_small_font : s.unit_font;
     const bool was_stacked = s.stacked_reading;
-    s.stacked_reading = weather_reading || slider_value || text_reading;
+    s.stacked_reading = !mini && (weather_reading || slider_value || text_reading);
     s.numeric_sublabel = numeric_sublabel;
     s.bound_title = s.stacked_reading || s.numeric_sublabel || definition.kind == BasicCardKind::CLIMATE ||
                     definition.kind == BasicCardKind::LIGHT || definition.kind == BasicCardKind::FAN_CONTROL ||
@@ -1476,7 +1493,7 @@ class PageBasicLvglPort final:public PageRendererPort {
             : theme_.surface;
     if(checked)background=definition.custom_on?correct(definition.on_color):definition.custom_off&&!definition.theme_active?correct(active_card_color(definition.off_color)):theme_.active;
     if (value.sensor_color) background = correct(*value.sensor_color);
-    const bool inline_qr = definition.kind == BasicCardKind::WIFI_QR && definition.qr_tile;
+    const bool inline_qr = definition.kind == BasicCardKind::WIFI_QR && definition.qr_tile && !mini;
     if (inline_qr) background = 0xFFFFFF;
     const bool alarm_card = definition.kind == BasicCardKind::ALARM;
     const bool custom_pressed = has_pressed_color(definition);
@@ -1544,7 +1561,10 @@ class PageBasicLvglPort final:public PageRendererPort {
       s.foreground = paint_foreground;
     }
     if(w.fill) {
-      if (definition.kind == BasicCardKind::PERCENT_SLIDER ||
+      if (mini) {
+        s.fill_percent = 0;
+        espcontrol::lvgl_flags::set<LV_OBJ_FLAG_HIDDEN>(w.fill, true);
+      } else if (definition.kind == BasicCardKind::PERCENT_SLIDER ||
           definition.kind == BasicCardKind::NUMBER_SLIDER ||
           definition.kind == BasicCardKind::LIGHT_TEMPERATURE ||
           definition.kind == BasicCardKind::MEDIA_POSITION || (now_playing && definition.media.progress) ||
@@ -1573,7 +1593,8 @@ class PageBasicLvglPort final:public PageRendererPort {
       }
     }
     if (now_playing) media_layout_dirty_[index] = true;
-    if(definition.kind==BasicCardKind::FORECAST)update_forecast(s);
+    if (mini) paint_mini(s);
+    else if(definition.kind==BasicCardKind::FORECAST)update_forecast(s);
     else if (definition.kind == BasicCardKind::IMAGE)
       update_image(s, value);
     else if (inline_qr)
@@ -1806,6 +1827,7 @@ class PageBasicLvglPort final:public PageRendererPort {
     union {
       const CardId* summary{nullptr};
       const char* access_initial;
+      const char* mini;  // Icon for cards that normally show only text.
     };
     uint16_t summary_count{0};
   };
@@ -2335,6 +2357,40 @@ class PageBasicLvglPort final:public PageRendererPort {
     update_fill_geometry(shell);
   }
 
+  // A compact card keeps its colours and touch behaviour but shows only its icon,
+  // with the name beside it when it is wide enough.
+  void paint_mini(Shell& s) {
+    const auto& w = widgets_[s.index];
+    const bool named = s.cell.inline_label() && s.label && s.label[0];
+    for (auto* object : {w.sensor_container, w.forecast})
+      if (object) espcontrol::lvgl_flags::set<LV_OBJ_FLAG_HIDDEN>(object, true);
+    espcontrol::lvgl_flags::set<LV_OBJ_FLAG_HIDDEN>(w.label, !named);
+    espcontrol::lvgl_flags::set<LV_OBJ_FLAG_HIDDEN>(w.icon, false);
+    if (lv_obj_get_style_pad_left(w.icon, LV_PART_MAIN) != s.icon_layout.left)
+      lv_obj_set_style_pad_left(w.icon, s.icon_layout.left, LV_PART_MAIN);
+    // Width compensation shrinks the artwork towards the label's top left.
+    const auto* font = lv_obj_get_style_text_font(w.icon, LV_PART_MAIN);
+    const int size = font ? font->line_height : 0;
+    if (named) {
+      const int icon = size * lv_obj_get_style_transform_scale_x(w.icon, LV_PART_MAIN) / 256;
+      const int gap = lv_obj_get_style_pad_left(w.button, LV_PART_MAIN) * 5 / 8;
+      lv_obj_align(w.icon, LV_ALIGN_LEFT_MID, 0,
+                   size * (256 - lv_obj_get_style_transform_scale_y(w.icon, LV_PART_MAIN)) / 512);
+      const auto* label_font = lv_obj_get_style_text_font(w.label, LV_PART_MAIN);
+      const int line = label_font ? label_font->line_height : 16;
+      const int scale = std::max<int>(1, lv_obj_get_style_transform_scale_x(w.label, LV_PART_MAIN));
+      const int width = std::max<int>(1, (lv_obj_get_content_width(w.button) - icon - gap) * 256 / scale);
+      if (lv_label_get_long_mode(w.label) != LV_LABEL_LONG_DOT) lv_label_set_long_mode(w.label, LV_LABEL_LONG_DOT);
+      lv_obj_set_style_max_height(w.label, line, LV_PART_MAIN);
+      lv_obj_set_size(w.label, width, line);
+      lv_obj_align(w.label, LV_ALIGN_LEFT_MID, icon + gap,
+                   line * (256 - lv_obj_get_style_transform_scale_y(w.label, LV_PART_MAIN)) / 512);
+      return;
+    }
+    lv_obj_align(w.icon, LV_ALIGN_CENTER,
+                 size * (256 - lv_obj_get_style_transform_scale_x(w.icon, LV_PART_MAIN)) / 512,
+                 size * (256 - lv_obj_get_style_transform_scale_y(w.icon, LV_PART_MAIN)) / 512);
+  }
   static bool pointer_preview(const Shell& shell) {
     return shell.dragging && percent_card(shell) && shell.input &&
            lv_indev_get_type(shell.input) == LV_INDEV_TYPE_POINTER;
@@ -2670,7 +2726,7 @@ class PageBasicLvglPort final:public PageRendererPort {
     if (!shell.dragging) lv_slider_set_value(w.slider, value.fill_percent, LV_ANIM_OFF);
   }
   void paint_position_feedback(Shell& shell) {
-    if (!seek_card(shell)) return;
+    if (!seek_card(shell) || shell.cell.compact) return;
     BasicCardState value;
     position_feedback(shell, value, true);
     const auto& w = widgets_[shell.index];
@@ -2794,7 +2850,7 @@ class PageBasicLvglPort final:public PageRendererPort {
   }
   void update_qr(Shell& shell) {
     if (!shell.definition || shell.definition->definition.kind != BasicCardKind::WIFI_QR ||
-        !shell.definition->definition.qr_tile || !qr_tiles_)
+        !shell.definition->definition.qr_tile || !qr_tiles_ || shell.cell.compact)
       return;
     const auto& w = widgets_[shell.index];
     if (!w.forecast) return;
@@ -3151,7 +3207,7 @@ class PageBasicLvglPort final:public PageRendererPort {
   }
   void update_forecast(Shell& shell) {
     if (!shell.frame || !shell.definition || shell.definition->definition.kind != BasicCardKind::FORECAST ||
-        !forecasts_)
+        !forecasts_ || shell.cell.compact)
       return;
     const auto& w = widgets_[shell.index];
     const auto& definition = shell.definition->definition;

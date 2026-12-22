@@ -236,6 +236,7 @@ void cycles(const DeviceUiLimits& limits) {
       h.port.received.clear();
       ++h.port.binding;
     }
+    if (limits.slot_count == 32) continue;  // This page can show every stored card.
     const PageBindingToken dormant{0, h.port.binding, 0, 31, 0, false};
     PageCardCommandValue value;
     assert(!h.policy.admit(h.doc.store, dormant, PageCardCommandKind::DEVICE_ACTION, value));

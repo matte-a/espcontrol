@@ -761,6 +761,8 @@ def validate_web(slug: str, device: dict[str, Any], errors: list[str]) -> None:
         errors.append(device_error(slug, "web.dragMode must be swap or displace"))
     if not isinstance(web.get("dragAnimation"), bool):
         errors.append(device_error(slug, "web.dragAnimation must be true or false"))
+    if "gridSubdivision" in web and web["gridSubdivision"] not in (1, 2):
+        errors.append(device_error(slug, "web.gridSubdivision must be 1 or 2 when set"))
     if "infoOnly" in web and not isinstance(web["infoOnly"], bool):
         errors.append(device_error(slug, "web.infoOnly must be true or false when set"))
     if "continuousCorners" in web and not isinstance(web["continuousCorners"], bool):
@@ -1005,6 +1007,11 @@ def web_config(profile: dict[str, Any]) -> dict[str, Any]:
     return cfg
 
 
+def card_capacity(profile: dict[str, Any]) -> int:
+    """Cards per page: Mini cards let a divided grid hold more than its cells."""
+    return 32 if profile["web"].get("gridSubdivision", 1) == 2 else profile["slots"]
+
+
 def slot_device(profile: dict[str, Any]) -> dict[str, Any]:
     layout = profile["layout"]
     firmware = profile["firmware"]
@@ -1014,6 +1021,7 @@ def slot_device(profile: dict[str, Any]) -> dict[str, Any]:
     slot = {
         "slug": profile["slug"],
         "slots": profile["slots"],
+        "card_capacity": card_capacity(profile),
         "cols": layout["cols"],
         "grid": layout["firmwareGrid"],
         "small_text_font": fonts.get("smallText"),

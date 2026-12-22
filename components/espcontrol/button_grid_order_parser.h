@@ -167,6 +167,57 @@ inline void parse_order_string(const std::string &order_str, int num_slots, Orde
   }
 }
 
+// ── Free grid ─────────────────────────────────────────────────────────
+// Panels with grid_subdivision 2 split every cell into four quarters. A saved
+// cell lists what starts in each of them, "1m/2r1c3//3", in the order top left,
+// top right, bottom left, bottom right. Without a letter, a size is written as
+// rows and columns of half cells ("r1c3"). An ordinary order reads as before.
+constexpr char CARD_SIZE_MINI_TOKEN = 'm';
+constexpr char QUARTER_SEPARATOR = '/';
+
+struct FreeCard {
+  int slot = 0;  // 0 is a folder's Back button.
+  int cell = 0;
+  int quarter = 0;
+  int rows = 2;  // Half cells.
+  int cols = 2;
+};
+struct FreeOrder {
+  FreeCard cards[MAX_GRID_SLOTS + 1] = {};
+  int count = 0;
+  bool has_back = false;
+};
+
+// Reads the size at the end of a token and moves end to where it starts.
+inline void take_free_size(const std::string &text, size_t start, size_t &end, int &rows, int &cols) {
+  rows = cols = 2;
+  if (end <= start) return;
+  const char last = text[end - 1];
+  if (last == CARD_SIZE_MINI_TOKEN) {
+    rows = cols = 1;
+    end--;
+  } else if (grid_token_has_span_suffix(last)) {
+    grid_token_spans(last, rows, cols);
+    rows *= 2;
+    cols *= 2;
+    end--;
+  } else {
+    const auto number_before = [&](size_t &at, int &value) {
+      const size_t stop = at;
+      while (at > start && stop - at < 2 && text[at - 1] >= '0' && text[at - 1] <= '9') at--;
+      value = parse_positive_int_span(text, at, stop);
+      return value > 0;
+    };
+    size_t at = end;
+    int free_rows = 0, free_cols = 0;
+    if (!number_before(at, free_cols) || at <= start || text[--at] != 'c') return;
+    if (!number_before(at, free_rows) || at <= start || text[--at] != 'r') return;
+    rows = free_rows;
+    cols = free_cols;
+    end = at;
+  }
+}
+
 // Saved layouts can originate on a larger display or an older web editor.
 // Downgrade any card that extends beyond the active grid before passing its
 // cell coordinates to LVGL.

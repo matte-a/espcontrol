@@ -270,7 +270,9 @@ void maximum_live_sensor_dependencies() {
     for(size_t parent=1;parent<=limits.slot_count;++parent) {
       doc.button(parent,";Room;Home;Auto;indicator;;subpage;;");
       std::string subpage="~B";
-      for(size_t child=1;child<=limits.cards_per_subpage;++child) subpage+=","+std::to_string(child);
+      // A divided grid only holds this many cards as Minis, four to a cell.
+      for(size_t child=1;child<=limits.cards_per_subpage;++child)
+        subpage+=(limits.grid_subdivision>1&&child%4!=1?"/":",")+std::to_string(child)+(limits.grid_subdivision>1?"m":"");
       for(size_t child=1;child<=limits.cards_per_subpage;++child) {
         const std::string entity="sensor.room_"+std::to_string(parent)+"_"+std::to_string(child);
         subpage+="|S,"+entity+",Zone,Auto,Auto,"+entity+",C,1,";

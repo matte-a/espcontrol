@@ -1,5 +1,5 @@
-import { applySpans, clearSpans, sizeFitsAt, type SlotSizeMap } from "../model/grid";
-import { moveSelectedGridEntries, resolveSpanPosition } from "./preview_grid";
+import { applySpans, clearSpans, gridSubdivision, sizeFitsAt, type SlotSizeMap } from "../model/grid";
+import { moveDividedGridCards, moveSelectedGridEntries, resolveSpanPosition } from "./preview_grid";
 
 export interface PreviewPlacementContext {
   readonly grid: readonly number[];
@@ -26,6 +26,11 @@ export class PreviewPlacementController {
     toPos: number,
     gridCols: number,
   ): PreviewPlacementResult {
+    if (gridSubdivision() > 1) {
+      const moved = moveDividedGridCards(context.grid, context.sizes, [context.grid[fromPos] ?? 0],
+        fromPos, toPos, context.maxSlots, gridCols);
+      return { ...moved, sizes: { ...context.sizes } };
+    }
     const resolvedTarget = resolveSpanPosition(
       context.grid,
       context.sizes,
@@ -64,6 +69,15 @@ export class PreviewPlacementController {
     gridCols: number,
   ): PreviewPlacementResult {
     const sizes = { ...context.sizes };
+    if (gridSubdivision() > 1) {
+      const slot = context.grid[fromPos] ?? 0;
+      if (context.selected.length <= 1 || context.selected.includes(-2) || !context.selected.includes(slot)) {
+        return { accepted: false, grid: context.grid.slice(), sizes };
+      }
+      // Accepted even when blocked, so the group never falls back to moving one card.
+      const moved = moveDividedGridCards(context.grid, sizes, context.selected, fromPos, toPos, context.maxSlots, gridCols);
+      return { accepted: true, grid: moved.accepted ? moved.grid : context.grid.slice(), sizes };
+    }
     const result = moveSelectedGridEntries(
       context.grid,
       sizes,

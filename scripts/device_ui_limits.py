@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from device_profiles import load_device_profiles, web_config
+from device_profiles import card_capacity, load_device_profiles, web_config
 from product_schema import load_card_contract
 from firmware_release import load_release_contract
 from panel_config_navigation_policy import navigation_depths
@@ -47,7 +47,7 @@ def render_header() -> str:
 
     lines.append("inline constexpr DeviceUiLimits DEVICE_UI_PROFILES[] = {")
     for profile, table in zip(profiles, profile_tables):
-        slots = profile["slots"]
+        slots = card_capacity(profile)
         layout = profile["layout"]
         chunks = profile["firmware"]["package"].get("subpageConfigChunks", 8)
         subpages = slots if "subpage" not in web_config(profile).get("disabledCardTypes", []) else 0
@@ -57,7 +57,9 @@ def render_header() -> str:
         budgets = [128 * 1024 if constrained else 256 * 1024,
                    512 * 1024 if constrained else 2 * 1024 * 1024,
                    128 * 1024 if constrained else 512 * 1024]
-        portrait = [layout.get("portraitCols", layout["cols"]), layout.get("portraitSlots", slots)]
+        portrait = [layout.get("portraitCols", layout["cols"]), layout.get("portraitSlots", profile["slots"])]
+        if slots != profile["slots"]:
+            portrait += [profile["slots"], 2]
         lines.append(f"    {{{json.dumps(profile['slug'])}, " + ", ".join(map(str, values)) +
                      f", DEVICE_UI_CARD_TYPES_{table}, " +
                      f"sizeof(DEVICE_UI_CARD_TYPES_{table}) / sizeof(DeviceCardTypeSupport), " +
@@ -70,7 +72,7 @@ def render_header() -> str:
     for index, (profile, flag) in enumerate(zip(profiles, flags)):
         lines.extend([
             ("#if" if index == 0 else "#elif") + f" defined({flag})",
-            f"#define ESPCONTROL_DEVICE_UI_SLOT_COUNT {profile['slots']}",
+            f"#define ESPCONTROL_DEVICE_UI_SLOT_COUNT {card_capacity(profile)}",
             "namespace espcontrol {",
             f"inline constexpr DeviceUiLimits DEVICE_UI_LIMITS = DEVICE_UI_PROFILES[{index}];",
             "}  // namespace espcontrol",

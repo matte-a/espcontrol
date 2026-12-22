@@ -8,6 +8,7 @@ import { configOptionValue, cardActiveColor } from "../model/config_primitives";
 import { sensorColorFallback } from "../model/sensor_threshold_colors";
 import { LOCAL_SENSOR_SOURCE } from "../features/sensor_card_mode_controller";
 import { PANEL_CONFIG_MAX_SLOT_COUNT } from "../model/panel_config";
+import { CARD_SIZE_MINI, coveredCells, gridSubdivision, isCompactSize, presentationSize, sizeColSpan, sizeRowSpan } from "../model/grid";
 import { escHtml } from "./ui_primitives";
 import { createWeatherDailyPreviewLayout } from "./weather_daily_preview";
 import {
@@ -154,8 +155,12 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
         main.removeAttribute("aria-busy");
         var c: any = ctx();
         updatePreviewHint(c);
+        const joined = new Set<number>();
         for (let pos = 0; pos < c.maxSlots; pos++) {
-            if (c.grid[pos] !== -1) renderCell(c, pos, previewColors);
+            if (c.grid[pos] === -1 || joined.has(pos)) continue;
+            if (wholeCellFree(c, pos))
+                coveredCells(pos, 1, c.maxSlots, dependencies.layout.gridCols, false).forEach((cell) => joined.add(cell));
+            renderCell(c, pos, previewColors);
         }
         if (focused && editor && editor.dataset.homeSlot === String(state.editingSubpage || "")) {
             const title = (main as HTMLElement).querySelector('[data-slot="' + editorSlot + '"] .sp-editable-title');
@@ -184,8 +189,34 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
         if (!current) return renderPreview();
         renderCell(c, pos, PREVIEW_THEME_COLORS[previewEffectiveTheme(state)], current);
     }
+    /** On a divided grid an empty cell shows one add button instead of four. */
+    function wholeCellFree(c: ReturnType<typeof ctx>, pos: number) {
+        const cols = dependencies.layout.gridCols;
+        return gridSubdivision() > 1 && pos % cols % 2 === 0 && Math.floor(pos / cols) % 2 === 0 &&
+            coveredCells(pos, 1, c.maxSlots, cols, true).every((cell) => c.grid[cell] === 0);
+    }
+    function miniIcon(button: any, typePreview: any) {
+        if (button.icon && button.icon !== "Auto") return resolveIcon(button);
+        const shown = /sp-btn-icon[^"]*\bmdi-([a-z0-9-]+)/.exec(previewHtmlValue(typePreview, "iconHtml", ""))?.[1];
+        if (shown) return shown;
+        return typePreview ? cardTypePickerDetails(button.type || "", "").icon : resolveIcon(button);
+    }
+    /** The name the full card would show, which some card types choose themselves. */
+    function miniLabel(labelHtml: string, label: string) {
+        const full = document.createElement("div");
+        full.innerHTML = labelHtml;
+        return full.querySelector(".sp-btn-label")?.textContent || label;
+    }
     function renderCell(c: ReturnType<typeof ctx>, pos: number, previewColors: typeof PREVIEW_THEME_COLORS[keyof typeof PREVIEW_THEME_COLORS], current?: HTMLElement) {
         function mount(cell: HTMLElement) {
+            if (gridSubdivision() > 1) {
+                const cols = dependencies.layout.gridCols;
+                const value = c.grid[pos];
+                const size = value === 0 ? (wholeCellFree(c, pos) ? 1 : CARD_SIZE_MINI) : c.sizes[value] || 1;
+                cell.style.gridRow = `${Math.floor(pos / cols) + 1} / span ${sizeRowSpan(size)}`;
+                cell.style.gridColumn = `${pos % cols + 1} / span ${sizeColSpan(size)}`;
+                if (value === 0 && size === CARD_SIZE_MINI) cell.classList.add("sp-empty-mini");
+            }
             if (current) {
                 weatherLayout.unobserve(current);
                 current.replaceWith(cell);
@@ -259,7 +290,7 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
             var cardOnColor: any = cardActiveColor(b.options, state.onColor || WEB_UI_COLORS.primary);
             var typePreview: any = previewTypeDef && previewTypeDef.renderPreview
                 ? previewTypeDef.renderPreview(b, {
-                    escHtml: escHtml, cardSize: slotSz || 1,
+                    escHtml: escHtml, cardSize: presentationSize(slotSz),
                     cardBackgroundColor: cardOffColor,
                     cardProgressColor: cardProgressColor(cardOffColor),
                     cardTextColor: cardOffColor ? cardPreviewTextColor(cardOffColor) : "#" + previewColors.textPrimary,
@@ -267,8 +298,9 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
                 : null;
             var btn: any = document.createElement("div");
             const cardSizeClass = sizeClass(slotSz);
+            const mini = isCompactSize(slotSz);
             btn.className = "sp-btn" +
-                (typePreview && typePreview.buttonClass ? " " + typePreview.buttonClass : "") +
+                (!mini && typePreview && typePreview.buttonClass ? " " + typePreview.buttonClass : "") +
                 (cardSizeClass || " sp-btn-compact") +
                 (c.selected.indexOf(slot) !== -1 ? " sp-selected" : "");
             btn.style.backgroundColor = "#" + (cardOffColor || color);
@@ -315,6 +347,17 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
             } else if (supportingMode === "off" && b.type === "action" &&
                        ["select.select_option", "input_select.select_option"].includes(b.sensor)) {
                 labelHtml = '<span class="sp-btn-label">' + escHtml(label) + '</span>';
+            }
+            if (mini) {
+                // Compact cards show their icon, their name when there is room beside it, and the chevron on folders.
+                btn.title = label;
+                btn.innerHTML = '<span class="sp-btn-icon mdi mdi-' + escHtml(miniIcon(b, typePreview)) + '"></span>' +
+                    (sizeColSpan(slotSz) > 1 ? '<span class="sp-btn-label">' + escHtml(miniLabel(labelHtml, label)) + '</span>' : "") +
+                    (b.type === "subpage" && state.subpageChevronsOn
+                        ? '<span class="sp-subpage-badge mdi mdi-chevron-right"></span>' : "");
+                appendResizeHandle(btn);
+                mount(btn);
+                return;
             }
             btn.innerHTML =
                 sensorBadge +

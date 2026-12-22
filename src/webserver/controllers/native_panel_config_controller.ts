@@ -20,6 +20,8 @@ export interface NativePanelConfigControllerDependencies {
   readonly fetch: NativePanelConfigFetch | null;
   readonly deviceProfile: () => string;
   readonly slotCount: () => number;
+  /** Cards every firmware knows, when a page can hold more than that. */
+  readonly firmwareSlotCount?: () => number;
   readonly entityName: (name: string) => string;
   readonly entityNameForSlot: (name: string, slot: number) => string;
   readonly normalizeHexColor: (value: string, fallback: string) => string;
@@ -257,7 +259,7 @@ export class NativePanelConfigController {
         throw new Error("The backup targets a different device profile.");
       }
       if (!this.client_?.preservesInactiveRecords() &&
-          nativeBackupHasInactiveRecords(document, this.dependencies.slotCount())) {
+          nativeBackupHasInactiveRecords(document, (this.dependencies.firmwareSlotCount ?? this.dependencies.slotCount)())) {
         throw new NativePanelConfigCompatibilityError(NATIVE_BACKUP_UPDATE_REQUIRED_MESSAGE);
       }
       // A layout backup cannot grant or revoke access to a different panel.
