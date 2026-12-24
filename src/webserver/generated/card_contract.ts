@@ -3690,6 +3690,37 @@ export const CARD_CONTRACT_CARDS: Readonly<Record<string, CardTypeSpec>> = {
         }
       },
       {
+        "name": "strip_value",
+        "label": "On Thin Cards Show",
+        "kind": "flag",
+        "omitDefault": true,
+        "applicability": [
+          {
+            "source": "field",
+            "name": "precision",
+            "operator": "in",
+            "value": [
+              "icon",
+              "text"
+            ],
+            "negate": true
+          },
+          {
+            "source": "field",
+            "name": "sensor",
+            "operator": "equals",
+            "value": "local",
+            "negate": true
+          }
+        ],
+        "supportedWhen": {
+          "precisionNot": [
+            "icon",
+            "text"
+          ]
+        }
+      },
+      {
         "name": "time_unit",
         "label": "Incoming Value Unit",
         "kind": "choice",
@@ -3923,6 +3954,7 @@ export const CARD_CONTRACT_CARDS: Readonly<Record<string, CardTypeSpec>> = {
         "supporting_information",
         "large_numbers",
         "escaped_newlines",
+        "strip_value",
         "time_unit",
         "active_color",
         "threshold_colors",
@@ -5836,6 +5868,7 @@ export const CARD_CONTRACT_OPTION_NAMES: Readonly<Record<string, string>> = {
   "state_output_2": "state_output_2",
   "state_precision": "state_precision",
   "state_unit": "state_unit",
+  "strip_value": "strip_value",
   "subpage_kind": "subpage_kind",
   "supporting_information": "supporting_information",
   "temperature_source": "temperature_source",

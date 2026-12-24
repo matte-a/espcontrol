@@ -1077,6 +1077,10 @@ inline std::string sensor_card_options_normalized(const std::string &options,
     if (!out.empty()) out += ",";
     out += "escaped_newlines";
   }
+  if (precision != "icon" && precision != "text" && cfg_option_token_present(options, "strip_value")) {
+    if (!out.empty()) out += ",";
+    out += "strip_value";
+  }
   if (precision == "time") {
     std::string time_unit = cfg_option_value(options, SENSOR_TIME_UNIT_OPTION);
     if (time_unit == "seconds" || time_unit == "minutes" ||

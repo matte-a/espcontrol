@@ -108,6 +108,7 @@ export const SAVED_CONFIG_SHADOW_PILOT_POLICIES: Readonly<Record<string, CardNor
       "supporting_information",
       "large_numbers",
       "escaped_newlines",
+      "strip_value",
       "time_unit",
       "active_color",
       "threshold_colors",

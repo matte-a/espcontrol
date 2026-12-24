@@ -645,6 +645,9 @@ class PageBasicLvglPort final:public PageRendererPort {
           for(const auto &w:widgets_)if(!w.forecast)return false;
         }
         if (view.kind == BasicCardKind::CLIMATE && !actions_.climate) return false;
+        // The number, a space and the unit share the name's label.
+        if (view.shows_strip_value() && geometry_.subdivision > 1)
+          label_capacity = std::max(label_capacity, sizeof(BasicCardState::number) + 1 + HA_SHORT_STATE_MAX_LEN);
         if (uses_numeric_sublabel(view)) numeric_sublabel_capacity = HA_STATE_TEXT_MAX_LEN + 1;
         if (view.supporting_information == BasicSupportingInformation::READING ||
             view.supporting_information == BasicSupportingInformation::MEDIA_PLAYER ||
@@ -1346,10 +1349,21 @@ class PageBasicLvglPort final:public PageRendererPort {
     if (definition.kind == BasicCardKind::PERCENT_SLIDER) percent_feedback(s, value);
     if (definition.kind == BasicCardKind::NUMBER_SLIDER) number_feedback(s, value);
     if (definition.kind == BasicCardKind::LIGHT_TEMPERATURE) temperature_feedback(s, value);
+    std::string_view strip_text;
+    if (definition.shows_strip_value() && s.cell.inline_label()) {
+      strip_text = supporting_text;
+      if (strip_text.empty() && value.numeric && value.number[0]) {
+        const auto unit = value.unit.substr(0, HA_SHORT_STATE_MAX_LEN);
+        std::snprintf(value.text, sizeof(value.text), "%s%s%.*s", value.number, unit.empty() ? "" : " ",
+                      static_cast<int>(unit.size()), unit.empty() ? "" : unit.data());
+        strip_text = value.text;
+      }
+      if (strip_text.empty()) strip_text = "--";
+    }
     if (!now_playing) {
       espcontrol::lvgl_flags::set<LV_OBJ_FLAG_HIDDEN>(w.label, false);
       write(w.label, s.label, active_.label_capacity,
-            value.formatted_label ? std::string_view(value.text) : value.label, value.clock_city_label);
+            !strip_text.empty() ? strip_text : value.formatted_label ? std::string_view(value.text) : value.label, value.clock_city_label);
     }
     for(const auto selector:{static_cast<lv_style_selector_t>(LV_PART_MAIN),
          static_cast<lv_style_selector_t>(LV_PART_MAIN)|static_cast<lv_style_selector_t>(LV_STATE_CHECKED)})

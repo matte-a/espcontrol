@@ -2,7 +2,7 @@ import { subpageSensorPrecision } from "../application/config_subpage_options";
 import { configOptionEnabled, setConfigOption, setConfigOptionValue } from "../model/config_primitives";
 import type { CardConfig } from "../contracts/types";
 import { state } from "../state/app_instance";
-import { CARD_SIZE_SINGLE, cardSizeDefinition } from "../model/grid";
+import { CARD_SIZE_SINGLE, cardSizeDefinition, isCompactSize, sizeColSpan } from "../model/grid";
 import {
     cardContractAllowInSubpage,
     cardContractCard,
@@ -203,6 +203,35 @@ export function registerSensorCardTypes(
             timeUnitField.field.appendChild(timeUnitNote);
             timeSection.appendChild(timeUnitField.field);
             panel.appendChild(timeSection);
+            // Thin cards have room for one text beside the icon: the name or the reading.
+            const isStrip = isCompactSize(helpers.cardSize) && sizeColSpan(helpers.cardSize) > 1;
+            const stripSection: any = condField();
+            const stripIconSection: any = condField();
+            for (const section of [stripSection, stripIconSection]) section.style.marginTop = "20px";
+            const stripField = helpers.selectField("On Thin Cards Show", helpers.idPrefix + "strip-value", [
+                ["", "Name"],
+                ["value", "Value"],
+            ], configOptionEnabled(b.options, "strip_value") ? "value" : "", function (this: HTMLSelectElement) {
+                b.options = setConfigOption(b.options, "strip_value", this.value === "value");
+                helpers.saveField("options", b.options);
+                syncStripFields();
+            });
+            stripSection.appendChild(stripField.field);
+            const stripIconPicker = helpers.renderCardIconPicker(stripIconSection, b, helpers, {
+                pickerIdSuffix: "strip-icon-picker",
+                idSuffix: "strip-icon",
+                field: "icon",
+                fallback: "Auto",
+            });
+            panel.appendChild(stripSection);
+            panel.appendChild(stripIconSection);
+            function syncStripFields() {
+                const shown = isStrip && (displayMode === "numeric" || displayMode === "time");
+                const showsValue = configOptionEnabled(b.options, "strip_value");
+                stripField.select.value = showsValue ? "value" : "";
+                stripSection.classList.toggle("sp-visible", shown);
+                stripIconSection.classList.toggle("sp-visible", shown && showsValue && displayMode === "numeric");
+            }
             var textSection: any = condField();
             var textIconPicker: any = helpers.renderCardIconPicker(textSection, b, helpers, {
                 pickerIdSuffix: "icon-picker",
@@ -306,6 +335,7 @@ export function registerSensorCardTypes(
                 iconSection.classList.toggle("sp-visible", displayMode === "icon");
                 activeColorToggle.row.style.display = displayMode === "time" ? "none" : "";
                 syncAdvancedVisibility();
+                syncStripFields();
                 if (displayMode === "time")
                     timeUnitField.select.value = sensorTimeUnit(b);
                 if (!persist)
@@ -353,7 +383,9 @@ export function registerSensorCardTypes(
                     resetIconPicker(onIconPicker, "Auto", "cog");
                     precisionSelect.value = "0";
                 }
+                resetIconPicker(stripIconPicker, b.icon || "Auto", b.icon && b.icon !== "Auto" ? iconSlug(b.icon) : "cog");
                 transition.fields.forEach(function (field: any) { helpers.saveField(field, b[field]); });
+                syncStripFields();
                 activeColorToggle.input.checked = sensorActiveColorEnabled(b);
             }
             if (subpage) {

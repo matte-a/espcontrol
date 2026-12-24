@@ -110,7 +110,12 @@ struct BasicCardDefinition {
     bool show_status;
     bool screensaver_on_lock;
     bool escaped_newlines;
+    bool strip_value;
   };
+  // A thin sensor card shows its reading beside the icon instead of the name.
+  bool shows_strip_value() const {
+    return (kind == BasicCardKind::NUMBER || kind == BasicCardKind::DURATION) && strip_value;
+  }
   BasicActionDisplay action_display{BasicActionDisplay::NONE};
   std::string_view entity,sensor,label,unit,icon,icon_on;
   const char *default_label{nullptr}; // Phrase or key; avoid a second per-card pointer.

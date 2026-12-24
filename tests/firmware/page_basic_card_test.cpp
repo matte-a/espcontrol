@@ -61,6 +61,7 @@ void subpage_presets(const DeviceUiLimits &limits) {
                           "subpage_kind=sensor,time_unit=minutes");
   Fixture icon(limits, ";Status;Lightbulb Off;Lightbulb;binary_sensor.room;;subpage;icon;"
                       "subpage_kind=sensor,active_color");
+  Fixture strip(limits, ";Power;Flash;Auto;sensor.power;W;subpage;1;subpage_kind=sensor,strip_value");
   Fixture text(limits, ";Warnings;Auto;Auto;input_text.warnings;;subpage;text;"
                       "subpage_kind=sensor,escaped_newlines");
   TextPool pool;
@@ -82,9 +83,11 @@ void subpage_presets(const DeviceUiLimits &limits) {
 
   assert(prepare_basic_card(duration.store, 0, definition, &pool));
   assert(definition.opens_subpage() && definition.kind == BasicCardKind::DURATION);
-  assert(definition.time_unit == "minutes");
+  assert(definition.time_unit == "minutes" && !definition.shows_strip_value());
+  assert(prepare_basic_card(strip.store, 0, definition, &pool));
+  assert(definition.opens_subpage() && definition.kind == BasicCardKind::NUMBER && definition.shows_strip_value());
   assert(prepare_basic_card(icon.store, 0, definition, &pool));
-  assert(definition.opens_subpage() && definition.kind == BasicCardKind::ICON);
+  assert(definition.opens_subpage() && definition.kind == BasicCardKind::ICON && !definition.shows_strip_value());
   assert(definition.icon_on == "Lightbulb" && definition.active_color);
   assert(prepare_basic_card(text.store, 0, definition, &pool));
   assert(definition.opens_subpage() && definition.kind == BasicCardKind::TEXT);

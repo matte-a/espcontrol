@@ -7957,12 +7957,17 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       {1, "light.mini;Mini;Auto;Auto;;;;;"}, {2, "sensor.mini;Mini;Auto;Auto;sensor.mini;C;sensor;1;"},
       {3, ";Rooms;Auto;Auto;;;subpage;;"},   {4, "light.wide;Wide;Auto;Auto;;;;;"},
       {5, "light.strip;A long lamp name that cannot fit;Auto;Auto;;;;;"},
-      {6, "light.free;Free;Auto;Auto;;;;;"}, {31, "light.last;Last;Auto;Auto;;;;;"}};
+      {6, "light.free;Free;Auto;Auto;;;;;"},
+      {7, "sensor.mini;Room;Thermometer;Auto;sensor.mini;C;sensor;1;strip_value"},
+      {8, "sensor.gone;Gone;Auto;Auto;sensor.gone;%;sensor;;strip_value"},
+      {9, "sensor.left;Left;Auto;Auto;sensor.left;;sensor;time;strip_value,time_unit=minutes"},
+      {10, "sensor.mini;Room;Auto;Auto;sensor.mini;C;sensor;1;strip_value"},
+      {31, "light.last;Last;Auto;Auto;;;;;"}};
   for (const auto& [slot, text] : cards)
     assert(writer.append_button(slot, bytes(text), text.size()) == PanelConfigStatus::OK);
   // The folder reuses the shells of both whole and Mini cards.
   const std::string_view child = "~/Bm,1,2m|,light.child,Child,Auto,Auto,,,,|,light.small,Small,Auto,Auto,,,,",
-                         key = "button_order", order = "1m/2m/3m/31m,4w,,5r1c4,,/6r3c3";
+                         key = "button_order", order = "1m/2m/3m/31m,4w,,5r1c4//7r1c2,//8r1c2,/6r3c3,,9r1c2,10";
   assert(writer.append_subpage(3, bytes(child), child.size()) == PanelConfigStatus::OK);
   assert(writer.append_setting(bytes(key), key.size(), bytes(order), order.size()) == PanelConfigStatus::OK);
   assert(writer.finish(&size) == PanelConfigStatus::OK);
@@ -8015,6 +8020,7 @@ void mini_card_profile(const DeviceUiLimits& limits) {
     renderer.activate_prepared(store);
     state.activate_prepared(store);
     subscriptions.send("sensor.mini", "", "21.4");
+    subscriptions.send("sensor.left", "", "40");
     subscriptions.send("light.last", "", "on");
     const auto shown = [&](CardId card) {
       for (size_t i = 0; i < Slots; ++i)
@@ -8061,6 +8067,26 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       assert(icon.x1 >= box.x1 && name.x1 > icon.x2 && name.x2 <= box.x2 && name.y1 >= box.y1 && name.y2 <= box.y2);
       assert(lv_obj_get_height(strip.label) <= lv_obj_get_style_text_font(strip.label, LV_PART_MAIN)->line_height);
       assert(std::abs(box.y1 + box.y2 - name.y1 - name.y2) <= 2);
+      // A sensor strip can show its reading there instead, and follows it live.
+      const auto reading = [&](CardId card, const char* text) {
+        const auto& w = widgets[shown(card)];
+        assert(!hidden(w.icon) && !hidden(w.label) && hidden(w.sensor_container));
+        assert(std::strcmp(lv_label_get_text(w.label), text) == 0);
+        lv_area_t outer, inner;
+        lv_obj_get_coords(w.button, &outer);
+        lv_obj_get_coords(w.label, &inner);
+        assert(inner.x1 > outer.x1 && inner.x2 <= outer.x2 && inner.y1 >= outer.y1 && inner.y2 <= outer.y2);
+      };
+      reading(6, "21.4 C");
+      reading(7, "--");
+      reading(8, "40m");
+      subscriptions.send("sensor.mini", "", "22.75");
+      draw();
+      reading(6, "22.8 C");
+      const auto& large = widgets[shown(9)];
+      assert(!hidden(large.sensor_container) && std::strcmp(lv_label_get_text(large.label), "Room") == 0);
+      subscriptions.send("sensor.mini", "", "21.4");
+      draw();
       // Other sizes start at any half cell and keep the ordinary content.
       const auto& free = widgets[shown(5)];
       assert(lv_obj_get_x(free.button) == lv_obj_get_x(first) + 92 + 10 && lv_obj_get_width(free.button) == 3 * 92 + 2 * 10);

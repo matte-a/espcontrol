@@ -517,6 +517,9 @@ int main() {
   assert(legacy_state_labels.options == "state_labels,state_input=high,state_output=Please empty");
   auto numeric_state_labels = parse_cfg(";;;;sensor.bin_level;;sensor;0;state_labels,state_high_label=Please%20empty");
   assert(numeric_state_labels.options == "");
+  assert(parse_cfg(";;;;sensor.energy;kWh;sensor;1;strip_value").options == "strip_value");
+  assert(parse_cfg(";;;;sensor.energy;;sensor;time;strip_value,time_unit=hours").options == "strip_value,time_unit=hours");
+  assert(parse_cfg(";;;;sensor.energy;;sensor;text;strip_value").options.empty());
   auto icon_sensor = parse_cfg(";;;;binary_sensor.patio_door;;sensor;icon;large_numbers");
   assert(icon_sensor.precision == "icon");
   assert(icon_sensor.options == "");

@@ -48,6 +48,7 @@ Numeric rules use the live reading before display rounding or duration formattin
 - Icon cards show a dimmed dash while waiting for a reading or when the entity is unknown or unavailable. Their chosen icons return when valid data arrives. Door/Window and Presence cards use the same treatment, so missing data never looks like a confirmed closed or clear state.
 - Numeric and Time cards show a placeholder for unknown, unavailable, or invalid values.
 - Text values wrap on the panel. Make the card taller to show more lines.
+- On panels with half-size cells, a thin Numeric or Time card shows its name. Set **On Thin Cards Show** to **Value** to show the reading and its unit instead. Numeric cards then also let you choose the icon.
 - Changes made in Home Assistant update the panel automatically.
 - To show a device-local sensor, change **Source** to **Local Sensor** and follow the [Local Sensor](/card-types/local-sensors) setup.
 

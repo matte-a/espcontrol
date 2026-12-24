@@ -45,6 +45,17 @@
       "supportedWhen": { "precision": ["text"] }
     },
     {
+      "name": "strip_value",
+      "label": "On Thin Cards Show",
+      "kind": "flag",
+      "omitDefault": true,
+      "applicability": [
+        { "source": "field", "name": "precision", "operator": "in", "value": ["icon", "text"], "negate": true },
+        { "source": "field", "name": "sensor", "operator": "equals", "value": "local", "negate": true }
+      ],
+      "supportedWhen": { "precisionNot": ["icon", "text"] }
+    },
+    {
       "name": "time_unit",
       "label": "Incoming Value Unit",
       "kind": "choice",
@@ -270,6 +281,7 @@
       "supporting_information",
       "large_numbers",
       "escaped_newlines",
+      "strip_value",
       "time_unit",
       "active_color",
       "threshold_colors",

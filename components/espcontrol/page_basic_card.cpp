@@ -695,6 +695,8 @@ bool prepare_basic_card(const PageStore& store, CardId id, BasicCardDefinition& 
   }
   if (out.opens_subpage()) out.ha_input = false;
   out.confirmation = page_confirmation_policy(store, {store.generation(), id}).flags();
+  if (out.kind == BasicCardKind::NUMBER || out.kind == BasicCardKind::DURATION)
+    out.strip_value = cfg_option_enabled(options, "strip_value");
   if (out.kind == BasicCardKind::TEXT) out.escaped_newlines = cfg_option_enabled(options, "escaped_newlines");
   if(out.kind==BasicCardKind::TEXT&&cfg_option_enabled(options,SENSOR_STATE_LABELS_OPTION)) {
     auto input=cfg_option_value(options,SENSOR_STATE_INPUT_OPTION),output=cfg_option_value(options,SENSOR_STATE_OUTPUT_OPTION);

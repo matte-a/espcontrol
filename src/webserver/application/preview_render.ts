@@ -4,7 +4,7 @@ import { actionCardSupportsConditionalColours } from "./config_action_contract";
 import { cardContractCard } from "../generated/card_contract";
 import { WEB_UI_COLORS } from "../state/ui_tokens";
 import { PREVIEW_THEME_COLORS, defaultCardBackgroundColor, previewEffectiveTheme } from "../state/preview_theme";
-import { configOptionValue, cardActiveColor } from "../model/config_primitives";
+import { configOptionEnabled, configOptionValue, cardActiveColor } from "../model/config_primitives";
 import { sensorColorFallback } from "../model/sensor_threshold_colors";
 import { LOCAL_SENSOR_SOURCE } from "../features/sensor_card_mode_controller";
 import { PANEL_CONFIG_MAX_SLOT_COUNT } from "../model/panel_config";
@@ -207,6 +207,14 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
         full.innerHTML = labelHtml;
         return full.querySelector(".sp-btn-label")?.textContent || label;
     }
+    /** The reading a thin sensor card shows in place of its name, when it is set to. */
+    function stripReading(button: any, typePreview: any) {
+        if (!configOptionEnabled(button.options, "strip_value")) return "";
+        const full = document.createElement("div");
+        full.innerHTML = previewHtmlValue(typePreview, "iconHtml", "");
+        return [".sp-sensor-value", ".sp-sensor-unit"]
+            .map((part) => full.querySelector(part)?.textContent || "").filter(Boolean).join(" ");
+    }
     function renderCell(c: ReturnType<typeof ctx>, pos: number, previewColors: typeof PREVIEW_THEME_COLORS[keyof typeof PREVIEW_THEME_COLORS], current?: HTMLElement) {
         function mount(cell: HTMLElement) {
             if (gridSubdivision() > 1) {
@@ -352,7 +360,7 @@ export function createPreviewRenderFeature(dependencies: PreviewRenderDependenci
                 // Compact cards show their icon, their name when there is room beside it, and the chevron on folders.
                 btn.title = label;
                 btn.innerHTML = '<span class="sp-btn-icon mdi mdi-' + escHtml(miniIcon(b, typePreview)) + '"></span>' +
-                    (sizeColSpan(slotSz) > 1 ? '<span class="sp-btn-label">' + escHtml(miniLabel(labelHtml, label)) + '</span>' : "") +
+                    (sizeColSpan(slotSz) > 1 ? '<span class="sp-btn-label">' + escHtml(stripReading(b, typePreview) || miniLabel(labelHtml, label)) + '</span>' : "") +
                     (b.type === "subpage" && state.subpageChevronsOn
                         ? '<span class="sp-subpage-badge mdi mdi-chevron-right"></span>' : "");
                 appendResizeHandle(btn);

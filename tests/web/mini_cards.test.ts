@@ -1,3 +1,4 @@
+import { normalizeSensorOptions } from "../../src/webserver/application/config_sensor_options";
 import { inspectLayoutForGrid, planLayoutForGrid } from "../../src/webserver/features/ai_layout_plan";
 import { draggedCardPosition, findDuplicatePlacement, moveDividedGridCards, newCardSize, resizeGridSlot } from "../../src/webserver/features/preview_grid";
 import { planBackupButtonLayout } from "../../src/webserver/model/backup";
@@ -133,6 +134,9 @@ export function runMiniCardTests(): void {
     equal([inside.grid[1], serializeSubpageGrid(inside.grid, inside.sizes, "A/B", undefined, COLS)], [-2, ["/Br2c2=A%2FB"]], "an ordinary Back keeps its half cell");
     const slash = parseRawSubpageConfig("~B=A/B,1|,light.a", (code) => code);
     equal([slash.backLabel, slash.order], ["A/B", ["B", "1"]], "a label with a slash is not read as Mini cards");
+
+    equal(["1", "time", "text", "icon"].map((precision) => normalizeSensorOptions("strip_value", precision)),
+      ["strip_value", "strip_value", "", ""], "only Numeric and Time sensors can show their reading on a strip");
 
     const document: PanelConfigDocument = {
       deviceProfile: "test", buttons: { 1: "light.a", 2: "light.b", 3: "light.c" }, subpages: {},

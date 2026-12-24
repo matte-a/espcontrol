@@ -69,6 +69,8 @@ export function normalizeSensorOptions(this: any, options?: any, precision?: any
     }
     if (precision === "text" && configOptionEnabled(options, "escaped_newlines"))
         out = setConfigOption(out, "escaped_newlines", true);
+    if (precision !== "text" && precision !== "icon" && configOptionEnabled(options, "strip_value"))
+        out = setConfigOption(out, "strip_value", true);
     if (precision === "time")
         out = setConfigOptionValue(out, SENSOR_TIME_UNIT_OPTION, normalizeSensorTimeUnit(configOptionValue(options, SENSOR_TIME_UNIT_OPTION)));
     return preserveCardColorOptions(options, out);

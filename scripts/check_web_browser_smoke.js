@@ -11831,6 +11831,28 @@ async function assertMiniCardsEditor(browser) {
     await saved("4,//3m/1m,/5r1c2,,,,,,,,,,,,///2m", "a card becomes a strip");
     await page.waitForTimeout(300);
     assert(await cell(5).locator(".sp-btn-label").isVisible(), "a strip shows its name beside the icon");
+    // It can show the reading, with an icon of its own, instead of the name.
+    // The first click after a resize only ends the resize.
+    await page.waitForTimeout(700);
+    await cell(5).click();
+    const edit = page.getByRole("button", { name: "Edit", exact: true });
+    if (!await edit.isVisible()) await cell(5).click();
+    await edit.click();
+    await page.waitForSelector(".sp-settings-overlay.sp-visible");
+    await modal.locator(".sp-disclosure-button", { hasText: "Card Settings" }).click();
+    await modal.locator("[id$='strip-value']").selectOption("value");
+    await modal.locator("[id$='strip-icon-picker']").click();
+    await modal.locator("[id$='strip-icon']").fill("Thermometer");
+    await modal.locator("[id$='strip-icon-picker'] .sp-icon-option-label").getByText("Thermometer", { exact: true }).click();
+    await shot("strip-settings");
+    await modal.getByRole("button", { name: "Save", exact: true }).click();
+    await page.waitForSelector(".sp-settings-overlay.sp-visible", { state: "hidden" });
+    await waitForNativeState(nativeState, () => nativeState.document.buttons[5].includes("strip_value"), "strip reading");
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await shot("strip-value");
+    assert.strictEqual(await cell(5).locator(".sp-btn-label").textContent(), "0 W", "a strip shows the reading");
+    assert.strictEqual(await cell(5).locator(".mdi-thermometer").count(), 1, "a strip shows the chosen icon");
     await resize(5, 104, 0);
     await saved("4,//3m/1m,/5r1c3,,,,,,,,,,,,///2m", "a strip grows by half a cell");
     await page.mouse.move(0, 0);
