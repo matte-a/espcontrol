@@ -3310,6 +3310,8 @@ class PageBasicLvglPort final:public PageRendererPort {
     }
   }
   void position_reading_title(const Shell& shell) {
+    // paint_mini() places a compact card's name beside its icon.
+    if (shell.cell.compact) return;
     const auto& w = widgets_[shell.index];
     auto* top = lvgl_flags::is_set<LV_OBJ_FLAG_HIDDEN>(w.icon) || shell.numeric_sublabel
                           ? w.sensor_container : w.icon;

@@ -7967,7 +7967,7 @@ void mini_card_profile(const DeviceUiLimits& limits) {
     assert(writer.append_button(slot, bytes(text), text.size()) == PanelConfigStatus::OK);
   // The folder reuses the shells of both whole and Mini cards.
   const std::string_view child = "~/Bm,1,2m,3r1c2|,light.child,Child,Auto,Auto,,,,|,light.small,Small,Auto,Auto,,,,|"
-                                 ",light.thin,Thin,Auto,Auto,,,,",
+                                 "light_control,light.thin,Thin,Auto,Auto,,,,",
                          key = "button_order", order = "1m/2m/3m/31m,4w,,5r1c4//7r1c2,//8r1c2,/6r3c3,,9r1c2,10";
   assert(writer.append_subpage(3, bytes(child), child.size()) == PanelConfigStatus::OK);
   assert(writer.append_setting(bytes(key), key.size(), bytes(order), order.size()) == PanelConfigStatus::OK);
@@ -8009,6 +8009,10 @@ void mini_card_profile(const DeviceUiLimits& limits) {
   }
   PageBasicTheme theme;
   theme.sensor_font = &lv_font_montserrat_14;
+  // As on the panel, the icon is taller than a thin card's content.
+  lv_font_t icon_font = lv_font_montserrat_14;
+  icon_font.line_height = 55;
+  theme.icon_font = &icon_font;
   theme.subpage_chevrons_enabled = true;
   Actions<Slots> actions;
   {
@@ -8047,6 +8051,8 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       lv_obj_get_coords(w.button, &outer);
       lv_obj_get_coords(w.label, &inner);
       assert(!hidden(w.icon) && !hidden(w.label) && std::abs(outer.x2 - 16 - inner.x2) <= 1);
+      assert(lv_obj_get_height(w.label) == lv_obj_get_style_text_font(w.label, LV_PART_MAIN)->line_height);
+      assert(std::abs(outer.y1 + outer.y2 - inner.y1 - inner.y2) <= 2);
     };
     const auto child_page = store.card(2)->target;
     size_t toggles = 0;
@@ -8115,6 +8121,13 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       assert(lv_obj_get_width(widgets[thin].button) == 2 * 92 + 10);
       assert(std::strcmp(lv_label_get_text(widgets[thin].label), "Thin") == 0);
       fills_strip(thin);
+      // The clock bar can resize the page after the cards are painted.
+      for (const int height : {540, 558}) {
+        lv_obj_set_height(page, height);
+        lv_obj_update_layout(page);
+        draw();
+        fills_strip(thin);
+      }
       for (size_t i = 0; i < Slots; ++i)
         if (renderer.binding(i).back) {
           icon_only(i);
