@@ -2400,6 +2400,8 @@ class PageBasicLvglPort final:public PageRendererPort {
     const auto* font = lv_obj_get_style_text_font(w.icon, LV_PART_MAIN);
     const int size = font ? font->line_height : 0;
     if (named) {
+      // A newly bound card still has its shell's previous size until layout runs.
+      lv_obj_update_layout(w.button);
       const int icon = size * lv_obj_get_style_transform_scale_x(w.icon, LV_PART_MAIN) / 256;
       const int gap = lv_obj_get_style_pad_left(w.button, LV_PART_MAIN) * 5 / 8;
       lv_obj_align(w.icon, LV_ALIGN_LEFT_MID, 0,

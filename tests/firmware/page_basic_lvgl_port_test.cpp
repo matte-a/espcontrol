@@ -7966,7 +7966,8 @@ void mini_card_profile(const DeviceUiLimits& limits) {
   for (const auto& [slot, text] : cards)
     assert(writer.append_button(slot, bytes(text), text.size()) == PanelConfigStatus::OK);
   // The folder reuses the shells of both whole and Mini cards.
-  const std::string_view child = "~/Bm,1,2m|,light.child,Child,Auto,Auto,,,,|,light.small,Small,Auto,Auto,,,,",
+  const std::string_view child = "~/Bm,1,2m,3r1c2|,light.child,Child,Auto,Auto,,,,|,light.small,Small,Auto,Auto,,,,|"
+                                 ",light.thin,Thin,Auto,Auto,,,,",
                          key = "button_order", order = "1m/2m/3m/31m,4w,,5r1c4//7r1c2,//8r1c2,/6r3c3,,9r1c2,10";
   assert(writer.append_subpage(3, bytes(child), child.size()) == PanelConfigStatus::OK);
   assert(writer.append_setting(bytes(key), key.size(), bytes(order), order.size()) == PanelConfigStatus::OK);
@@ -8039,6 +8040,14 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       assert(std::abs(button.y1 + button.y2 - icon.y1 - icon.y2) <= 2);
     };
     const auto draw = [&]() { renderer.update_visible(); lv_obj_update_layout(page); };
+    // The name fills the strip on its first paint, whatever size its shell had before.
+    const auto fills_strip = [&](size_t index) {
+      const auto& w = widgets[index];
+      lv_area_t outer, inner;
+      lv_obj_get_coords(w.button, &outer);
+      lv_obj_get_coords(w.label, &inner);
+      assert(!hidden(w.icon) && !hidden(w.label) && std::abs(outer.x2 - 16 - inner.x2) <= 1);
+    };
     const auto child_page = store.card(2)->target;
     size_t toggles = 0;
     for (int cycle = 0; cycle < 3; ++cycle) {
@@ -8056,6 +8065,7 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       assert(!hidden(widgets[wide].label) && hidden(widgets[wide].subpage_chevron));
       assert(!hidden(widgets[folder].subpage_chevron) && hidden(widgets[mini].subpage_chevron));
       assert(lv_obj_has_state(widgets[last].button, LV_STATE_CHECKED));
+      for (const CardId card : {4, 6, 7, 8}) fills_strip(shown(card));
       // A strip shows its name beside the icon, on one line that stays inside.
       const auto& strip = widgets[shown(4)];
       assert(lv_obj_get_width(strip.button) == 4 * 92 + 3 * 10 && lv_obj_get_height(strip.button) == lv_obj_get_height(first));
@@ -8101,6 +8111,10 @@ void mini_card_profile(const DeviceUiLimits& limits) {
       assert(!hidden(whole.label) && lv_obj_get_width(whole.button) == 2 * 92 + 10);
       assert(std::strcmp(lv_label_get_text(whole.label), "Child") == 0);
       icon_only(shown(first_child + 1));
+      const auto thin = shown(first_child + 2);
+      assert(lv_obj_get_width(widgets[thin].button) == 2 * 92 + 10);
+      assert(std::strcmp(lv_label_get_text(widgets[thin].label), "Thin") == 0);
+      fills_strip(thin);
       for (size_t i = 0; i < Slots; ++i)
         if (renderer.binding(i).back) {
           icon_only(i);
