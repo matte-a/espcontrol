@@ -243,6 +243,13 @@ assert.strictEqual(
   "landscape-large grid order serializes with its saved token"
 );
 
+const fourWideOrder = model.parseGridOrder("1f,,,,2", 5, 5);
+assert.deepStrictEqual(plain(fourWideOrder), {
+  grid: [1, -1, -1, -1, 2],
+  sizes: { 1: model.CARD_SIZE_FOUR_WIDE },
+}, "a 4×1 card leaves the fifth column available");
+assert.equal(model.serializeGridOrder(fourWideOrder.grid, fourWideOrder.sizes), "1f,,,,2");
+
 const transferCard = {
   entity: "media_player.kitchen",
   label: "Morning, Mix = 50%",
@@ -545,6 +552,9 @@ assert.strictEqual(model.normalizeForecastOrder("Low/High"), "Low/High", "foreca
 assert.strictEqual(model.normalizeForecastOrder("low / high"), "Low/High", "forecast order tolerant parsing");
 assert.strictEqual(model.normalizeForecastOrder(""), "High/Low", "forecast order default");
 assert.strictEqual(model.normalizeForecastOrder("bogus"), "High/Low", "forecast order invalid falls back");
+assert.strictEqual(model.normalizeForecastLayout("Grid"), "Grid", "forecast layout accepts the compact grid");
+assert.strictEqual(model.normalizeForecastLayout(undefined), "Sliding", "older backups default to the sliding forecast");
+assert.strictEqual(model.normalizeForecastLayout("bogus"), "Sliding", "invalid forecast layouts fall back");
 assert.strictEqual(model.normalizeScheduleWakeTimeout(1), 10, "wake timeout minimum");
 assert.strictEqual(model.normalizeScheduleWakeBrightness(0), 10, "invalid wake brightness keeps the default");
 assert.strictEqual(model.normalizeScheduleWakeBrightness(101), 100, "wake brightness maximum");
